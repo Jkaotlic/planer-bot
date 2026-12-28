@@ -2,12 +2,18 @@ import { useEffect, useState } from "react";
 import { useTeamToday } from "../lib/team-today";
 import {
   autoSendLabel,
-  collectionStatus,
-  describeDaysUntil,
-  formatDayMonth,
-  formatMoney,
-  isCollectionActive,
+  birthdayRoundStatusBadge,
+  birthdayWhenLabel,
+  canCreateCollection,
+  collectionCardSubject,
+  collectionEdgeLine,
+  collectionMoneyLine,
+  collectionSendButtonLabel,
+  collectionStatusBadge,
+  isCollectionOverdue,
+  parseMoneyInput,
   recipientsPhrase,
+  recipientsSubject,
   COLLECTION_TEXT_MAX,
   COLLECTION_TITLE_MAX,
 } from "@planer/shared";
@@ -64,102 +70,16 @@ export type StatusTone = "sent" | "ready" | "pending";
  * Закрытый читается закрытым, а не «Разослано»: в закрытом уже ничего не
  * происходит, и чип про рассылку звал бы дожимать собранное.
  */
-export function statusOf(row: Pick<CollectionRow, "collection" | "status" | "active">): { label: string; tone: StatusTone } {
-  if (!row.active) return { label: "Закрыт", tone: "pending" };
-  if (row.status === "sent") return { label: `Разослано · ${row.collection.sentCount}`, tone: "sent" };
-  if (row.status === "ready") return { label: "Готово к отправке", tone: "ready" };
-  return { label: "Нет ссылки на сбор", tone: "pending" };
-}
-
-/**
- * Тот же чип для раунда дня рождения из списка ближайших.
- *
- * У списка ближайших нет строки, посчитанной сервером: там лежит сама запись,
- * а пока раунд не сохранён ни разу — ничего. Статус и активность считаются
- * теми же функциями `@planer/shared`, что и на сервере.
- */
-export function roundStatus(campaign: Collection | null, today: string): { label: string; tone: StatusTone } {
-  if (!campaign) return { label: "Нет ссылки на сбор", tone: "pending" };
-  return statusOf({
-    collection: campaign,
-    status: collectionStatus(campaign),
-    active: isCollectionActive(campaign, today),
-  });
-}
-
-/** "5 августа · через 4 дня" — the date, and how far off it is. */
-export function whenLabel(birthday: UpcomingBirthday): string {
-  return `${birthday.birthDateLabel} · ${describeDaysUntil(birthday.daysUntil)}`;
-}
-
-export { recipientsPhrase };
-
-/**
- * "1 коллега" / "3 коллеги" / "5 коллег" — the nominative, for the line that
- * reads «Получат 3 коллеги». The two cases are separate functions on purpose:
- * «Получат 3 коллегам» is the mistake this prevents.
- */
-export function recipientsSubject(count: number): string {
-  const mod100 = count % 100;
-  const mod10 = count % 10;
-  if (mod100 >= 11 && mod100 <= 14) return `${count} коллег`;
-  if (mod10 === 1) return `${count} коллега`;
-  if (mod10 >= 2 && mod10 <= 4) return `${count} коллеги`;
-  return `${count} коллег`;
-}
-
-/** «по 1 000 ₽ · нужно 25 000 ₽» — только то, что заполнено. */
-export function moneyLine(c: { amountPerPerson: number | null; totalGoal: number | null }): string | null {
-  const parts: string[] = [];
-  if (c.amountPerPerson != null) parts.push(`по ${formatMoney(c.amountPerPerson)}`);
-  if (c.totalGoal != null) parts.push(`нужно ${formatMoney(c.totalGoal)}`);
-  return parts.length > 0 ? parts.join(" · ") : null;
-}
-
-/** Повод из одних пробелов поводом не считается. */
-export function canCreate(title: string): boolean {
-  return title.trim().length > 0;
-}
-
-/**
- * Повод и виновник — одной фразой через тире, в именительном.
- *
- * Та же форма, что в письме команде (`collectionMessage`): «Свадьба — Пётр
- * Иванов». Сервер отдаёт их порознь, и одно «Свадьба» в списке из трёх сборов
- * не говорит, на кого он. Склонять нечем — в базе лежит только `display_name`.
- */
-export function cardSubject(row: Pick<CollectionRow, "title" | "personName">): string {
-  return row.personName ? `${row.title} — ${row.personName}` : row.title;
-}
-
-/**
- * Подпись кнопки отправки.
- *
- * Дожим обязан говорить, что рассылка уже была, и когда: иначе второе нажатие
- * выглядит как первое, и админ шлёт команде третье письмо, думая, что первое
- * не ушло.
- */
-export function sendButtonLabel(preview: CollectionPreview): string {
-  if (preview.sendCount === 0) return `Разослать ${recipientsPhrase(preview.recipients.length)}`;
-  const when = preview.lastSentAt ? ` · рассылалось ${formatDayMonth(preview.lastSentAt.slice(0, 10))}` : "";
-  return `Напомнить ещё раз${when}`;
-}
-
-/** Дедлайн главнее даты события — как в правиле активности. */
-function edgeLine(c: Collection): string | null {
-  if (c.deadline) return `до ${formatDayMonth(c.deadline)}`;
-  if (c.eventDate) return formatDayMonth(c.eventDate);
-  if (c.celebratedOn) return formatDayMonth(c.celebratedOn);
-  return null;
-}
-
-/** Пустое поле — это «не задано», а не ноль: сервер знает разницу. */
-function moneyValue(raw: string): number | null {
-  const trimmed = raw.trim();
-  if (!trimmed) return null;
-  const parsed = Number(trimmed);
-  return Number.isFinite(parsed) ? Math.round(parsed) : null;
-}
+export const statusOf = collectionStatusBadge;
+export const roundStatus = birthdayRoundStatusBadge;
+export const whenLabel = birthdayWhenLabel;
+export { recipientsPhrase, recipientsSubject };
+export const moneyLine = collectionMoneyLine;
+export const canCreate = canCreateCollection;
+export const cardSubject = collectionCardSubject;
+export const sendButtonLabel = collectionSendButtonLabel;
+const edgeLine = collectionEdgeLine;
+const moneyValue = parseMoneyInput;
 
 export function CollectionsScreen() {
   const onAuthRequired = useAuthRequired();
@@ -219,14 +139,20 @@ export function CollectionsScreen() {
   if (error && !birthdays) return <div className="employees-error">{error}</div>;
   if (!birthdays) return <div className="employees-empty">Загрузка…</div>;
 
-  const soon = birthdays.filter((b) => b.daysUntil <= SOON_DAYS);
-  const later = birthdays.filter((b) => b.daysUntil > SOON_DAYS);
-
   // Живые и закрытые — двумя списками. Порядок внутри каждого остаётся серверным
   // (`compareCollections`), который и так держит закрытые в конце: фильтр по
   // `active` только разносит их по секциям, ничего не пересортировывая.
   const openRows = rows === null ? null : rows.filter((row) => row.active);
   const closedRows = rows === null ? [] : rows.filter((row) => !row.active);
+  // Активный ДР-раунд живёт в «Идут сборы» (в едином редакторе) — не дублируем его в «Ближайших ДР».
+  const activeBirthdayEmployeeIds = new Set(
+    (openRows ?? [])
+      .filter((r) => r.collection.kind === "birthday" && r.collection.employeeId != null)
+      .map((r) => r.collection.employeeId!),
+  );
+  const birthdaysWithoutActiveRound = birthdays.filter((b) => !activeBirthdayEmployeeIds.has(b.employeeId));
+  const soon = birthdaysWithoutActiveRound.filter((b) => b.daysUntil <= SOON_DAYS);
+  const later = birthdaysWithoutActiveRound.filter((b) => b.daysUntil > SOON_DAYS);
 
   // Обработчики одни на оба списка: закрытый сбор открывают заново той же
   // карточкой, и две копии этих замыканий разъехались бы на первой же правке.
@@ -288,6 +214,7 @@ export function CollectionsScreen() {
       <h3 className="birthday-group">Идут сборы</h3>
       <CollectionsList
         rows={openRows}
+        today={today}
         error={rowsError}
         // Не «сборов пока не было», когда они были и все закрыты: список ниже
         // прямо противоречил бы этой фразе.
@@ -355,6 +282,7 @@ export function CollectionsScreen() {
         {(closed) => (
           <CollectionsList
             rows={closed as CollectionRow[]}
+            today={today}
             // Ошибка загрузки уже показана выше — второй раз тем же текстом незачем.
             error={null}
             emptyLabel="Сборов пока не было."
@@ -495,6 +423,7 @@ function NewCollectionForm({
  */
 function CollectionFields({
   busy,
+  hideScheduleAndMoney = false,
   eventDate,
   deadline,
   amountPerPerson,
@@ -509,6 +438,7 @@ function CollectionFields({
   onMessageText,
 }: {
   busy: boolean;
+  hideScheduleAndMoney?: boolean;
   eventDate: string;
   deadline: string;
   amountPerPerson: string;
@@ -524,41 +454,45 @@ function CollectionFields({
 }) {
   return (
     <>
-      <div className="collection-form-row">
-        <label className="birthday-label">
-          Дата события
-          <input type="date" aria-label="Дата события" value={eventDate} disabled={busy} onChange={(e) => onEventDate(e.target.value)} />
-        </label>
-        <label className="birthday-label">
-          Скинуться до
-          <input type="date" aria-label="Скинуться до" value={deadline} disabled={busy} onChange={(e) => onDeadline(e.target.value)} />
-        </label>
-      </div>
+      {!hideScheduleAndMoney && (
+        <>
+          <div className="collection-form-row">
+            <label className="birthday-label">
+              Дата события
+              <input type="date" aria-label="Дата события" value={eventDate} disabled={busy} onChange={(e) => onEventDate(e.target.value)} />
+            </label>
+            <label className="birthday-label">
+              Скинуться до
+              <input type="date" aria-label="Скинуться до" value={deadline} disabled={busy} onChange={(e) => onDeadline(e.target.value)} />
+            </label>
+          </div>
 
-      <div className="collection-form-row">
-        <label className="birthday-label">
-          По сколько с человека, ₽
-          <input
-            type="number"
-            inputMode="numeric"
-            aria-label="По сколько с человека"
-            value={amountPerPerson}
-            disabled={busy}
-            onChange={(e) => onAmountPerPerson(e.target.value)}
-          />
-        </label>
-        <label className="birthday-label">
-          Нужно всего, ₽
-          <input
-            type="number"
-            inputMode="numeric"
-            aria-label="Нужно всего"
-            value={totalGoal}
-            disabled={busy}
-            onChange={(e) => onTotalGoal(e.target.value)}
-          />
-        </label>
-      </div>
+          <div className="collection-form-row">
+            <label className="birthday-label">
+              По сколько с человека, ₽
+              <input
+                type="number"
+                inputMode="numeric"
+                aria-label="По сколько с человека"
+                value={amountPerPerson}
+                disabled={busy}
+                onChange={(e) => onAmountPerPerson(e.target.value)}
+              />
+            </label>
+            <label className="birthday-label">
+              Нужно всего, ₽
+              <input
+                type="number"
+                inputMode="numeric"
+                aria-label="Нужно всего"
+                value={totalGoal}
+                disabled={busy}
+                onChange={(e) => onTotalGoal(e.target.value)}
+              />
+            </label>
+          </div>
+        </>
+      )}
 
       <label className="birthday-label">
         Ссылка на сбор (Сбербанк Онлайн)
@@ -600,6 +534,7 @@ function CollectionFields({
  */
 function CollectionsList({
   rows,
+  today,
   error,
   emptyLabel,
   employees,
@@ -610,6 +545,7 @@ function CollectionsList({
   onDeleted,
 }: {
   rows: CollectionRow[] | null;
+  today: string;
   error: string | null;
   /** Что сказать на пустом списке. Приходит извне: «сборов не было» и «открытых нет» — разные правды. */
   emptyLabel: string;
@@ -630,6 +566,7 @@ function CollectionsList({
         <CollectionCard
           key={row.collection.id}
           row={row}
+          today={today}
           employees={employees}
           open={openId === row.collection.id}
           onToggle={() => onToggle(row.collection.id)}
@@ -644,6 +581,7 @@ function CollectionsList({
 
 function CollectionCard({
   row,
+  today,
   employees,
   open,
   onToggle,
@@ -652,6 +590,7 @@ function CollectionCard({
   onDeleted,
 }: {
   row: CollectionRow;
+  today: string;
   employees: Employee[];
   open: boolean;
   onToggle: () => void;
@@ -660,7 +599,7 @@ function CollectionCard({
   onDeleted: () => void;
 }) {
   const onAuthRequired = useAuthRequired();
-  const status = statusOf(row);
+  const status = statusOf(row, today);
   const subtitle = [moneyLine(row.collection), edgeLine(row.collection)].filter(Boolean).join(" · ");
   const [closing, setClosing] = useState(false);
   /** Отказ рисуется на самой строке — так же, как в мини-аппе: список длинный,
@@ -705,6 +644,7 @@ function CollectionCard({
       {open && (
         <CollectionEditor
           row={row}
+          today={today}
           employees={employees}
           onChanged={onChanged}
           onSent={onSent}
@@ -717,12 +657,14 @@ function CollectionCard({
 
 function CollectionEditor({
   row,
+  today,
   employees,
   onChanged,
   onSent,
   onDeleted,
 }: {
   row: CollectionRow;
+  today: string;
   employees: Employee[];
   onChanged: () => Promise<void>;
   onSent: (delivered: number, intended: number) => void;
@@ -884,6 +826,7 @@ function CollectionEditor({
 
       <CollectionFields
         busy={busy}
+        hideScheduleAndMoney={isBirthday}
         eventDate={eventDate}
         deadline={deadline}
         amountPerPerson={amountPerPerson}
@@ -897,6 +840,34 @@ function CollectionEditor({
         onCollectUrl={(v) => { setCollectUrl(v); setConfirming(false); }}
         onMessageText={(v) => { setMessageText(v); setConfirming(false); }}
       />
+
+      {isBirthday && collection.employeeId != null && collection.collectUrl && collection.sendCount === 0 && collection.closedAt == null && !isCollectionOverdue(collection, today) && (
+        <label className="birthday-autosend">
+          <input
+            type="checkbox"
+            checked={Boolean(collection.autoSendOn)}
+            disabled={busy}
+            aria-label="Бот рассылает сам"
+            onChange={() => {
+              void (async () => {
+                setSaving(true);
+                setError(null);
+                try {
+                  const patch = collection.autoSendOn ? { autoSendOn: null } : { armAutoSend: true };
+                  await apiClient.saveBirthdayRound(collection.employeeId!, patch);
+                  await onChanged();
+                } catch (err) {
+                  if (routeAuthError(err, onAuthRequired)) return;
+                  setError(err instanceof Error ? err.message : "Не удалось сохранить автоотправку");
+                } finally {
+                  setSaving(false);
+                }
+              })();
+            }}
+          />
+          {autoSendLabel(collection.autoSendOn, today, collection) ?? "Разошлёшь сам — бот ждёт твоей кнопки"}
+        </label>
+      )}
 
       <div className="journal-controls">
         <button type="button" className="btn btn-secondary" disabled={busy} onClick={() => void handleSave()}>
@@ -1209,7 +1180,7 @@ function BirthdayRow({ birthday, today, open, onToggle, onChanged, onSent }: Row
           явное закрытие — сам `celebratedOn` у найденного раунда всегда
           впереди `asOf`»), и без этой проверки тумблер молча ничего не делал
           бы 200-м ответом без единой правки — баг из ledger. */}
-      {birthday.campaign?.collectUrl && birthday.campaign.sendCount === 0 && isCollectionActive(birthday.campaign, today) && (
+      {birthday.campaign?.collectUrl && birthday.campaign.sendCount === 0 && birthday.campaign.closedAt == null && !isCollectionOverdue(birthday.campaign, today) && (
         <>
           <label className="birthday-autosend">
             <input

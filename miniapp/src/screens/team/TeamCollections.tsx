@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { formatDayMonth, formatMoney } from "@planer/shared";
+import { collectionCardSubject, formatDayMonth, formatMoney } from "@planer/shared";
 import { apiClient, type WorkerCollection } from "../../api/client";
 import { ActionButton, Card, Group, Hint } from "../../ui";
 
@@ -74,17 +74,6 @@ export function TeamCollections({ emptyLabel, onPaidChanged }: TeamCollectionsPr
   );
 }
 
-/**
- * Повод и виновник — одной фразой через тире, в именительном.
- *
- * Та же форма, что в письме, которое человек уже получил от бота: `Свадьба —
- * Пётр Иванов`. Одно «Свадьба» в списке из трёх сборов не говорит ничего, а
- * склонять нечем — в базе лежит только `display_name`.
- */
-function subjectOf(row: WorkerCollection): string {
-  return row.personName ? `${row.title} — ${row.personName}` : row.title;
-}
-
 function CollectionCard({ row, onPaidChanged }: { row: WorkerCollection; onPaidChanged?: (id: number, paid: boolean) => void }) {
   const [copied, setCopied] = useState(false);
   const [paid, setPaid] = useState(row.paid);
@@ -121,7 +110,7 @@ function CollectionCard({ row, onPaidChanged }: { row: WorkerCollection; onPaidC
 
   return (
     <Card>
-      <div style={{ fontWeight: 600, fontSize: "var(--app-text-body)" }}>{subjectOf(row)}</div>
+      <div style={{ fontWeight: 600, fontSize: "var(--app-text-body)" }}>{collectionCardSubject(row)}</div>
       {/* Строки нет вовсе, когда в ней нечего писать: пустая даёт зазор, который
           читается как «тут что-то не загрузилось». */}
       {meta && (

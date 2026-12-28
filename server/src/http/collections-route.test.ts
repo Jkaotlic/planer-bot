@@ -220,8 +220,18 @@ describe("the surprise rule on every collection route", () => {
     const other = person(db, "Other", 7, null);
     const token = await tokenFor(app, 111);
 
+    const otherAdmin = person(db, "OtherAdmin", 222, null);
+    setEmployeeAdmin(db, otherAdmin, true);
+    const otherAdminToken = await tokenFor(app, 222);
+
+    // Запрещаем админу заводить сбор прямо на самого себя (400).
+    const selfRes = await app.request(`/api/admin/collections?${ASOF}`,
+      send(token, { title: "Про меня", employeeId: selfAdmin }, "POST"));
+    expect(selfRes.status).toBe(400);
+
+    // Сбор на selfAdmin, заведённый другим админом, остаётся скрыт от selfAdmin (404 и нет в списке).
     const mine = await (await app.request(`/api/admin/collections?${ASOF}`,
-      send(token, { title: "Про меня", employeeId: selfAdmin }, "POST"))).json();
+      send(otherAdminToken, { title: "Про меня", employeeId: selfAdmin }, "POST"))).json();
     await app.request(`/api/admin/collections?${ASOF}`, send(token, { title: "Про другого", employeeId: other }, "POST"));
 
     const list = await (await app.request(`/api/admin/collections?${ASOF}`, auth(token))).json();

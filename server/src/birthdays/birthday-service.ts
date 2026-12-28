@@ -1,5 +1,5 @@
 import { and, eq, isNull, lte } from "drizzle-orm";
-import { autoSendDateFor, autoSendLabel, daysUntilBirthday, describeDaysUntil, pluralDays, formatBirthDate, formatDayMonth, isCollectionActive, parseBirthDate, type CollectionKind } from "@planer/shared";
+import { autoSendDateFor, autoSendLabel, daysUntilBirthday, describeDaysUntil, pluralDays, formatBirthDate, formatDayMonth, isCollectionOverdue, parseBirthDate, type CollectionKind } from "@planer/shared";
 import type { Db } from "../db/client";
 import { collections, employees, type Collection } from "../db/schema";
 import { listActive } from "../repo/employees";
@@ -205,9 +205,9 @@ export function adminNoticeMessage(
     "Создай сбор в Сбербанк Онлайн и пришли ссылку сюда — я привяжу её сам.",
     autoSendOn
       ? `Разошлю команде ${autoSendOn <= today ? "сегодня" : formatDayMonth(autoSendOn)}, кроме именинника.`
-      : "Автоотправка выключена — как сделаешь сбор, разошли его сам из «Дней рождения».",
+      : "Автоотправка выключена — как сделаешь сбор, разошли его сам из раздела «Сборы».",
     "",
-    "Можно и по-старому: раздел «Дни рождения» в мини-приложении.",
+    "Можно и по-старому: раздел «Сборы» в мини-приложении.",
   ].join("\n");
 }
 
@@ -235,7 +235,7 @@ export function adminNoticeReadyMessage(
     "",
     when
       ? `Сбор готов. ${when} — делать ничего не надо.`
-      : "Сбор готов — разошли его из «Дней рождения», когда будет время.",
+      : "Сбор готов — разошли его из раздела «Сборы», когда будет время.",
   ].join("\n");
 }
 
@@ -309,31 +309,35 @@ export function scheduleNoticeMessage(title: string, collectUrl: string | null, 
  * них продолжает действовать без изменений.
  */
 export function roundsToAutoSend(db: Db, date: string): Collection[] {
+  const activeIds = new Set(listActive(db).map((e) => e.id));
   return db
     .select()
     .from(collections)
-    .where(and(lte(collections.autoSendOn, date), isNull(collections.autoSentAt)))
+    .where(and(lte(collections.autoSendOn, date), isNull(collections.autoSentAt), isNull(collections.closedAt)))
     .all()
     .filter((round) => round.kind === "birthday")
-    .filter((round) => isCollectionActive(round, date));
+    .filter((round) => round.employeeId != null && activeIds.has(round.employeeId))
+    .filter((round) => !isCollectionOverdue(round, date));
 }
 
 /**
  * Раунды, чей день автоотправки настал, а праздник (и дедлайн) уже прошёл, и
- * ничего не разослано: `roundsToAutoSend` их отсекает через `isCollectionActive`,
+ * ничего не разослано: `roundsToAutoSend` их отсекает через `isCollectionOverdue`,
  * и без этого списка они выпадали молча — подарка нет, а админы не знают.
  *
  * Закрытый раунд не берём: его закрыли руками, это решение, а не провал. Как и
  * тот, что админ разослал сам (`sendCount > 0`).
  */
 export function roundsMissedAutoSend(db: Db, date: string): Collection[] {
+  const activeIds = new Set(listActive(db).map((e) => e.id));
   return db
     .select()
     .from(collections)
     .where(and(lte(collections.autoSendOn, date), isNull(collections.autoSentAt), isNull(collections.closedAt)))
     .all()
     .filter((round) => round.kind === "birthday" && round.sendCount === 0)
-    .filter((round) => !isCollectionActive(round, date));
+    .filter((round) => round.employeeId == null || activeIds.has(round.employeeId))
+    .filter((round) => isCollectionOverdue(round, date));
 }
 
 /** Отмечает, что попытка автоотправки была — удачная или нет. */
@@ -397,29 +401,28 @@ export function autoSendFailedMessage(name: string, reason: string, daysUntil: n
 export const LINK_WINDOW_DAYS = 14;
 
 export interface LinkCandidate {
-  employeeId: number;
+  kind: "birthday" | "custom";
+  employeeId: number | null;
   displayName: string;
-  celebratedOn: string;
-  daysUntil: number;
-  /** `null`, если раунда ещё нет: он заведётся при привязке. */
+  celebratedOn: string | null;
+  daysUntil: number | null;
+  /** `null`, если ДР-раунда ещё нет: он заведётся при привязке. */
   collectionId: number | null;
   hasUrl: boolean;
 }
 
 /**
- * Сборы, к которым админ может привязать присланную ссылку.
+ * Сборы, к которым админ может привязать присланную ссылку:
+ * ближайшие ДР-раунды и открытые кастомные сборы без ссылки (чтобы присланная
+ * ссылка в чат находила и ручной сбор).
  *
- * Читает, но не пишет: раунда может не быть, и заводит его привязка, а не
- * просмотр — то же правило, по которому `birthdayRoundDraft` отдаёт черновик с
- * `id: 0`, ничего не сохраняя.
- *
- * Отправитель передаётся в `upcomingBirthdays` как «зритель», и это единственная
- * причина, по которой именинник не может привязать ссылку к сбору на себя.
+ * Отправитель передаётся как «зритель», поэтому сбор на самого себя сюда не попадает.
  */
 export function linkCandidates(db: Db, asOf: string, senderEmployeeId: number): LinkCandidate[] {
-  return upcomingBirthdays(db, asOf, LINK_WINDOW_DAYS, senderEmployeeId)
+  const birthdayItems: LinkCandidate[] = upcomingBirthdays(db, asOf, LINK_WINDOW_DAYS, senderEmployeeId)
     .filter((b) => !b.campaign || (b.campaign.sendCount === 0 && b.campaign.closedAt == null))
     .map((b) => ({
+      kind: "birthday",
       employeeId: b.employeeId,
       displayName: b.displayName,
       celebratedOn: b.celebratedOn,
@@ -427,4 +430,27 @@ export function linkCandidates(db: Db, asOf: string, senderEmployeeId: number): 
       collectionId: b.campaign?.id ?? null,
       hasUrl: Boolean(b.campaign?.collectUrl),
     }));
+  const customItems: LinkCandidate[] = db
+    .select()
+    .from(collections)
+    .where(
+      and(
+        eq(collections.kind, "custom"),
+        isNull(collections.closedAt),
+        isNull(collections.collectUrl),
+        eq(collections.sendCount, 0),
+      ),
+    )
+    .all()
+    .filter((c) => c.employeeId !== senderEmployeeId)
+    .map((c) => ({
+      kind: "custom",
+      employeeId: c.employeeId,
+      displayName: c.title ?? "Сбор",
+      celebratedOn: c.eventDate ?? c.deadline,
+      daysUntil: null,
+      collectionId: c.id,
+      hasUrl: false,
+    }));
+  return [...birthdayItems, ...customItems];
 }

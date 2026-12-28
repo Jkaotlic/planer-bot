@@ -49,6 +49,7 @@ import {
   collectionTitle,
   collectionStatus,
   isCollectionActive,
+  isCollectionOverdue,
   compareCollections,
   planEntryRange,
   EMPTY_CALENDAR,
@@ -1080,7 +1081,7 @@ function applyPatchTo(collection: Collection, patch: CollectionPatch, today: str
   // Те же условия, что у сервера (`arming` в app.ts): разосланный или закрытый
   // раунд не вооружаем — иначе тумблер обещал бы рассылку, которой не будет.
   if (patch.autoSendOn !== undefined) collection.autoSendOn = patch.autoSendOn ?? null;
-  else if (patch.armAutoSend && collection.celebratedOn && collection.sendCount === 0 && isCollectionActive(collection, today)) {
+  else if (patch.armAutoSend && collection.celebratedOn && collection.sendCount === 0 && collection.closedAt == null && !isCollectionOverdue(collection, today)) {
     collection.autoSendOn = autoSendDateFor(collection.celebratedOn, today);
   }
   if (patch.scheduledSendOn !== undefined) {

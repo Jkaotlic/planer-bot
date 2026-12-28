@@ -58,20 +58,28 @@ export function collectionStatus(c: Pick<CollectionShape, "collectUrl" | "sendCo
 /**
  * Идёт ли сбор прямо сейчас.
  *
- * Вычисляется, а не хранится флагом и не гасится фоновым тиком: тик можно
- * пропустить — и сбор повиснет у людей навсегда, а чистая функция ошибиться
- * этим способом не может.
- *
- * Дедлайн главнее даты события: «скиньтесь до» — это и есть край сбора, а
- * праздник может быть позже. У дня рождения дедлайна нет, его край — сам
- * праздник.
+ * Решение владельца (2026-12-28): сбор жив, пока админ явно не нажал
+ * «Собрали» (`closedAt == null`). Прошедший дедлайн/событие/ДР помечаются
+ * через `isCollectionOverdue`, но карточка не исчезает, кнопка «Я перевёл» и
+ * дожим продолжают работать — деньги часто доходят позже даты.
  */
-export function isCollectionActive(c: CollectionShape, today: string): boolean {
+export function isCollectionActive(c: CollectionShape, _today?: string): boolean {
+  return c.closedAt == null;
+}
+
+/**
+ * Прошёл ли крайний срок открытого сбора (дедлайн главнее даты события,
+ * у дня рождения — сама дата праздника). Для закрытого всегда `false`.
+ */
+export function isCollectionOverdue(
+  c: Pick<CollectionShape, "closedAt" | "deadline" | "eventDate" | "kind" | "celebratedOn">,
+  today: string,
+): boolean {
   if (c.closedAt != null) return false;
-  if (c.deadline) return c.deadline >= today;
-  if (c.eventDate) return c.eventDate >= today;
-  if (c.kind === "birthday") return (c.celebratedOn ?? "") >= today;
-  return true;
+  if (c.deadline) return c.deadline < today;
+  if (c.eventDate) return c.eventDate < today;
+  if (c.kind === "birthday") return Boolean(c.celebratedOn && c.celebratedOn < today);
+  return false;
 }
 
 /**
@@ -212,7 +220,10 @@ export function collectionMessage(input: CollectionMessageInput, mode: "first" |
     // Без метки даты — пустой лейбл, а не пробел перед точкой: конструктор
     // способен собрать такой вход и не только на бумаге, поле в типе — null.
     const label = input.birthDateLabel ? formatBirthDate(input.birthDateLabel) : null;
-    const lines = [`🎂 ${input.personName ?? "Именинник"} празднует день рождения${label ? ` ${label}` : ""}.`];
+    const head = mode === "reminder"
+      ? `⏰ Напоминаю про сбор на день рождения: ${input.personName ?? "Именинник"}${label ? ` (${label})` : ""}.`
+      : `🎂 ${input.personName ?? "Именинник"} празднует день рождения${label ? ` ${label}` : ""}.`;
+    const lines = [head];
     if (input.collectUrl) lines.push("", `Сбор на подарок: ${input.collectUrl}`);
     return lines.join("\n");
   }
@@ -242,7 +253,7 @@ export function collectionMessage(input: CollectionMessageInput, mode: "first" |
   // Хвост только у кастомных: текст поздравления с днём рождения он уже
   // утвердил, и трогать его эта работа не должна.
   if (input.kind === "custom" && input.collectUrl) {
-    lines.push("", "Ссылка всегда есть в мини-приложении, вкладка «Команда».");
+    lines.push("", "Ссылка всегда есть в мини-приложении, раздел «Сборы».");
   }
 
   return lines.join("\n");

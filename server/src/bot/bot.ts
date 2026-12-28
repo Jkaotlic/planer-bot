@@ -33,7 +33,7 @@ import { ackCoverageDate, reminderHour } from "../repo/settings";
 import { installBlockedTracker, clearBotBlocked } from "./blocked-tracker";
 import { issueToken } from "../auth/jwt";
 import { teamNow } from "../util/team-time";
-import { addressOf, parseSavedQrStyle, addDaysIso, mondayOfIso, ADMIN_NOTICE_KINDS, ADMIN_NOTICE_LABELS, autoSendDateFor, autoSendLabel, canAnnounce, canAddOwnShifts, isCollectionActive, formatDayMonth } from "@planer/shared";
+import { addressOf, parseSavedQrStyle, addDaysIso, mondayOfIso, ADMIN_NOTICE_KINDS, ADMIN_NOTICE_LABELS, autoSendDateFor, autoSendLabel, canAnnounce, canAddOwnShifts, isCollectionOverdue, formatDayMonth } from "@planer/shared";
 import { buildWeekImage, type WeekImage } from "./week-image";
 import { buildQrImage } from "./qr-image";
 import { mainKeyboard, BTN_WEEK, BTN_MY_SHIFTS, BTN_MY_WEEK, BTN_SERVICES, LEGACY_BTN_FOOD, BTN_REMINDERS, BTN_ADMIN, BTN_BUG } from "./keyboard";
@@ -852,22 +852,27 @@ export function createBot(deps: BotDeps): Bot {
   async function bindLink(
     ctx: Context, adminEmployeeId: number, honoureeId: number, url: string, today: string,
   ): Promise<void> {
-    const round = ensureBirthdayRound(db, honoureeId, today);
-    if (!round) {
-      await ctx.reply("Не нашёл, к какому дню рождения это привязать.");
-      return;
-    }
-    const updated = attachLink(db, { round, url, asOf: today, actorEmployeeId: adminEmployeeId });
-    const preview = previewCollection(db, updated, today);
+    try {
+      const round = ensureBirthdayRound(db, honoureeId, today);
+      if (!round) {
+        await ctx.reply("Не нашёл, к какому дню рождения это привязать.");
+        return;
+      }
+      const updated = attachLink(db, { round, url, asOf: today, actorEmployeeId: adminEmployeeId });
+      const preview = previewCollection(db, updated, today);
 
-    await ctx.reply(
-      linkAcceptedMessage(
-        preview.personName ?? "именинника", updated.autoSendOn, today,
-        preview.recipients.length, preview.message,
-      ),
-      { reply_markup: autoSendKeyboard(updated.id) },
-    );
-    await notifyLinkReady(db, bot, updated, adminEmployeeId, today);
+      await ctx.reply(
+        linkAcceptedMessage(
+          preview.personName ?? "именинника", updated.autoSendOn, today,
+          preview.recipients.length, preview.message,
+        ),
+        { reply_markup: autoSendKeyboard(updated.id) },
+      );
+      await notifyLinkReady(db, bot, updated, adminEmployeeId, today);
+    } catch (err) {
+      console.error("bot: bindLink failed:", safeErrorMessage(err));
+      await ctx.reply("Не получилось привязать ссылку — попробуй ещё раз или вставь её в разделе «Сборы».");
+    }
   }
 
   /**
@@ -880,14 +885,17 @@ export function createBot(deps: BotDeps): Bot {
     ctx: Context, adminEmployeeId: number, url: string, candidates: LinkCandidate[],
   ): Promise<void> {
     setLinkPending(db, adminEmployeeId, url);
+    const fp = linkFingerprint(url);
     await ctx.reply("К какому сбору эта ссылка?", {
       reply_markup: {
         inline_keyboard: [
           ...candidates.map((c) => [{
             text: c.hasUrl ? `${c.displayName} · заменить ссылку` : c.displayName,
-            callback_data: `collection:link:${c.employeeId}:${linkFingerprint(url)}`,
+            callback_data: c.kind === "custom" && c.collectionId != null
+              ? `collection:link:c:${c.collectionId}:${fp}`
+              : `collection:link:${c.employeeId}:${fp}`,
           }]),
-          [{ text: "Просто QR-код", callback_data: "collection:qr" }],
+          [{ text: "Просто QR-код", callback_data: `collection:qr:${fp}` }],
         ],
       },
     });
@@ -1146,7 +1154,7 @@ export function createBot(deps: BotDeps): Bot {
     const today = teamNow(config.teamTz).date;
     // Вопрос мог пролежать неделю: день рождения прошёл, и `ensureBirthdayRound`
     // завёл бы раунд следующего года. Кандидаты — те же, что при вопросе.
-    if (!linkCandidates(db, today, who.me.id).some((c) => c.employeeId === honoureeId)) {
+    if (!linkCandidates(db, today, who.me.id).some((c) => c.kind === "birthday" && c.employeeId === honoureeId)) {
       await ctx.answerCallbackQuery({ text: "Этот сбор уже не ждёт ссылку — пришли её ещё раз" });
       return;
     }
@@ -1155,8 +1163,49 @@ export function createBot(deps: BotDeps): Bot {
     await bindLink(ctx, who.me.id, honoureeId, url, today);
   });
 
+  /** Привязка ссылки к открытому кастомному сбору без ссылки. */
+  bot.callbackQuery(/^collection:link:c:(\d+):([0-9a-f]{8})$/, async (ctx) => {
+    const who = acting(ctx.from.id);
+    if (!who.ok || !actsAsAdmin(who.me, ctx.from.id)) {
+      await ctx.answerCallbackQuery({ text: "Сборы ведут админы" });
+      return;
+    }
+    const url = linkPendingFor(db, who.me.id);
+    if (!url) {
+      await ctx.answerCallbackQuery();
+      await ctx.reply("Не помню, какую ссылку ты присылал. Пришли ссылку ещё раз.");
+      return;
+    }
+    if (ctx.match[2] !== linkFingerprint(url)) {
+      await ctx.answerCallbackQuery({ text: "Эту ссылку ты уже заменил — выбери под последним вопросом" });
+      return;
+    }
+    const collectionId = Number(ctx.match[1]);
+    const today = teamNow(config.teamTz).date;
+    const collection = getCollection(db, collectionId);
+    if (!collection || collection.kind !== "custom" || collection.closedAt != null || collection.employeeId === who.me.id) {
+      await ctx.answerCallbackQuery({ text: "Этот сбор уже не ждёт ссылку — пришли её ещё раз" });
+      return;
+    }
+    clearLinkPending(db, who.me.id);
+    const updated = updateCollection(db, collection.id, { collectUrl: url });
+    if (!updated.ok) {
+      await ctx.answerCallbackQuery({ text: updated.error });
+      return;
+    }
+    recordAudit(db, "collection_updated", who.me.id, {
+      collectionId: collection.id,
+      employeeId: collection.employeeId,
+      title: collection.title,
+      collectUrl: url,
+    });
+    await ctx.answerCallbackQuery({ text: "Привязал" });
+    await ctx.reply(`Ссылка привязана к сбору «${collection.title ?? "Сбор"}». Разослать его можно в разделе «Сборы».`);
+    void today;
+  });
+
   /** «Просто QR-код» под вопросом про сбор: ссылка та же, что ждёт в окне. */
-  bot.callbackQuery(/^collection:qr$/, async (ctx) => {
+  bot.callbackQuery(/^collection:qr(?::([0-9a-f]{8}))?$/, async (ctx) => {
     const who = acting(ctx.from.id);
     if (!who.ok) {
       await ctx.answerCallbackQuery({ text: `${who.text}.` });
@@ -1166,6 +1215,11 @@ export function createBot(deps: BotDeps): Bot {
     if (!url) {
       await ctx.answerCallbackQuery();
       await ctx.reply("Не помню, какую ссылку ты присылал. Пришли ссылку ещё раз.");
+      return;
+    }
+    const fingerprint = ctx.match[1];
+    if (fingerprint && fingerprint !== linkFingerprint(url)) {
+      await ctx.answerCallbackQuery({ text: "Эту ссылку ты уже заменил — выбери под последним вопросом" });
       return;
     }
     clearLinkPending(db, who.me.id);
@@ -1222,12 +1276,16 @@ export function createBot(deps: BotDeps): Bot {
       await ctx.answerCallbackQuery({ text: "Сбор уже разослан — второй раз бот не шлёт" });
       return;
     }
-    if (!isCollectionActive(collection, today)) {
+    if (collection.closedAt != null || isCollectionOverdue(collection, today)) {
       await ctx.answerCallbackQuery({ text: "Сбор закрыт или праздник прошёл" });
       return;
     }
     const autoSendOn = autoSendDateFor(collection.celebratedOn, today, Number(ctx.match[2]));
-    updateCollection(db, collection.id, { autoSendOn });
+    const updated = updateCollection(db, collection.id, { autoSendOn });
+    if (!updated.ok) {
+      await ctx.answerCallbackQuery({ text: updated.error });
+      return;
+    }
     recordAutoSendAudit(who.me.id, collection, autoSendOn);
     await safeAnswer(ctx, { text: "Переставил" }, "collection autoday answer");
     inBackground("collection autoday notify", reportAutoSendChange(who.me.id, collection, autoSendOn));
@@ -1274,7 +1332,7 @@ export function createBot(deps: BotDeps): Bot {
       await ctx.answerCallbackQuery({ text: "Сбор уже разослан — второй раз бот не шлёт" });
       return;
     }
-    if (!isCollectionActive(collection, teamNow(config.teamTz).date)) {
+    if (collection.closedAt != null || isCollectionOverdue(collection, teamNow(config.teamTz).date)) {
       await ctx.answerCallbackQuery({ text: "Сбор закрыт или праздник прошёл" });
       return;
     }
@@ -1284,7 +1342,11 @@ export function createBot(deps: BotDeps): Bot {
     }
     // Гасим только автоотправку. Ссылку не трогаем: отвязывать её заодно —
     // значит наказывать за нажатие кнопки «подожди».
-    updateCollection(db, collection.id, { autoSendOn: null });
+    const updated = updateCollection(db, collection.id, { autoSendOn: null });
+    if (!updated.ok) {
+      await ctx.answerCallbackQuery({ text: updated.error });
+      return;
+    }
     recordAutoSendAudit(who.me.id, collection, null);
     await safeAnswer(ctx, { text: "Не разошлю" }, "collection autooff answer");
     inBackground("collection autooff notify", reportAutoSendChange(who.me.id, collection, null));

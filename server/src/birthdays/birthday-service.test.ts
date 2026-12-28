@@ -200,7 +200,7 @@ describe("wording", () => {
 
   it("ready message without auto-send tells admins to send it themselves, not that the bot will", () => {
     const notice = adminNoticeReadyMessage("Мишин Илья", "5 августа", 7, null, "2026-08-01");
-    expect(notice).toContain("разошли его из «Дней рождения»");
+    expect(notice).toContain("разошли его из раздела «Сборы»");
     expect(notice).not.toMatch(/делать ничего не надо/);
   });
 });

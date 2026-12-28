@@ -23,6 +23,7 @@ export * from "./restrictions-summary";
 export * from "./rotation";
 export * from "./birthday";
 export * from "./collection";
+export * from "./collection-view";
 export * from "./collection-payment";
 export * from "./self-entry";
 export * from "./handover";

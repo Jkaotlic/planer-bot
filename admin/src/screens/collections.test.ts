@@ -102,12 +102,17 @@ describe("roundStatus", () => {
       .toEqual({ label: "Разослано · 4", tone: "sent" });
   });
 
-  it("раунд, у которого праздник уже прошёл, закрыт — иначе прошлогодний читался бы как живой", () => {
+  it("раунд, у которого праздник уже прошёл, остаётся открытым с меткой «Срок прошёл»", () => {
     const round = collection({
       kind: "birthday", employeeId: 2, celebratedOn: "2026-07-30", title: null,
       collectUrl: "https://x", sendCount: 1, sentCount: 5,
     });
-    expect(roundStatus(round, today)).toEqual({ label: "Закрыт", tone: "pending" });
+    expect(roundStatus(round, today)).toEqual({ label: "Срок прошёл · разослано 5", tone: "pending" });
+  });
+
+  it("cardSubject не дублирует имя именинника в заголовке ДР", () => {
+    expect(cardSubject({ title: "День рождения — Пётр Иванов", personName: "Пётр Иванов" }))
+      .toBe("День рождения — Пётр Иванов");
   });
 });
 

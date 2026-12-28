@@ -1,5 +1,5 @@
 import type { Bot } from "grammy";
-import { COLLECTION_SEND_HOUR, collectionTitle, isCollectionActive } from "@planer/shared";
+import { COLLECTION_SEND_HOUR, collectionTitle, isCollectionOverdue } from "@planer/shared";
 import type { Db } from "../db/client";
 import { notifyUser, sendOutcome, noticeMuteKeyboard, collectionPaidKeyboard } from "../bot/notify";
 import { recordAudit } from "../repo/audit";
@@ -162,7 +162,7 @@ export async function runBirthdayNoticeTick(
       round.autoSendOn == null ||
       round.autoSendOn > today ||
       round.autoSentAt != null ||
-      !isCollectionActive(round, today)
+      round.closedAt != null || isCollectionOverdue(round, today)
     ) continue;
 
     // Ставим отметку до отправки и до выхода по `sendCount > 0`, иначе уже

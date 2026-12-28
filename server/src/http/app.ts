@@ -148,7 +148,7 @@ import {
   validateReminderHour,
   validateReminderTemplate,
   autoSendDateFor,
-  isCollectionActive,
+  isCollectionOverdue,
   SWAP_MESSAGE_MAX,
   ENTRY_TITLE_MAX,
   ENTRY_LOCATION_MAX,
@@ -1047,7 +1047,7 @@ export function createApp(deps: AppDeps): Hono<Env> {
       parsed.value.collectUrl !== undefined &&
       parsed.value.collectUrl !== null &&
       parsed.value.collectUrl !== round.collectUrl;
-    const arming = (linkChanged || armAutoSend) && round.sendCount === 0 && isCollectionActive(round, asOf);
+    const arming = (linkChanged || armAutoSend) && round.sendCount === 0 && round.closedAt == null && !isCollectionOverdue(round, asOf);
     const patch =
       arming && parsed.value.autoSendOn === undefined && round.celebratedOn
         ? { ...parsed.value, autoSendOn: autoSendDateFor(round.celebratedOn, asOf) }
@@ -1094,8 +1094,13 @@ export function createApp(deps: AppDeps): Hono<Env> {
   app.post("/api/admin/collections", requireAdmin(db, config.jwtSecret), async (c) => {
     const parsed = parseCollectionBody(await c.req.json().catch(() => ({})), { requireTitle: true });
     if (!parsed.ok) return c.json({ error: parsed.error }, 400);
-    if (parsed.value.employeeId != null && !getEmployeeById(db, parsed.value.employeeId)) {
-      return c.json({ error: "Такого работника нет" }, 400);
+    if (parsed.value.employeeId != null) {
+      if (parsed.value.employeeId === c.get("auth").employeeId) {
+        return c.json({ error: "Нельзя завести сбор на самого себя — по правилу сюрприза ты его не увидишь." }, 400);
+      }
+      const honouree = getEmployeeById(db, parsed.value.employeeId);
+      if (!honouree) return c.json({ error: "Такого работника нет" }, 400);
+      if (!honouree.isActive) return c.json({ error: "Работник в архиве" }, 400);
     }
     if (unknownGroup(parsed.value.recipientGroupId)) return c.json({ error: "Такой группы нет." }, 409);
 
@@ -1136,8 +1141,13 @@ export function createApp(deps: AppDeps): Hono<Env> {
     const parsed = parseCollectionBody(await c.req.json().catch(() => ({})), { requireTitle: false });
     if (!parsed.ok) return c.json({ error: parsed.error }, 400);
     if (Object.keys(parsed.value).length === 0) return c.json({ error: "нечего сохранять" }, 400);
-    if (parsed.value.employeeId != null && !getEmployeeById(db, parsed.value.employeeId)) {
-      return c.json({ error: "Такого работника нет" }, 400);
+    if (parsed.value.employeeId != null) {
+      if (parsed.value.employeeId === c.get("auth").employeeId) {
+        return c.json({ error: "Нельзя завести сбор на самого себя — по правилу сюрприза ты его не увидишь." }, 400);
+      }
+      const honouree = getEmployeeById(db, parsed.value.employeeId);
+      if (!honouree) return c.json({ error: "Такого работника нет" }, 400);
+      if (!honouree.isActive) return c.json({ error: "Работник в архиве" }, 400);
     }
     const scheduleError = scheduledSendOnError(parsed.value.scheduledSendOn, collection, asOf);
     if (scheduleError) return c.json({ error: scheduleError }, 400);
@@ -1152,7 +1162,7 @@ export function createApp(deps: AppDeps): Hono<Env> {
       parsed.value.collectUrl !== undefined &&
       parsed.value.collectUrl !== null &&
       parsed.value.collectUrl !== collection.collectUrl;
-    const arming = linkChanged && collection.sendCount === 0 && isCollectionActive(collection, asOf);
+    const arming = linkChanged && collection.sendCount === 0 && collection.closedAt == null && !isCollectionOverdue(collection, asOf);
     const patch =
       arming && parsed.value.autoSendOn === undefined && collection.celebratedOn
         ? { ...parsed.value, autoSendOn: autoSendDateFor(collection.celebratedOn, asOf) }
@@ -1236,6 +1246,7 @@ export function createApp(deps: AppDeps): Hono<Env> {
 
     if (collection.sendCount === 0) return c.json({ error: "Сбор ещё не рассылали — дожимать нечего." }, 409);
     if (collection.closedAt != null) return c.json({ error: "Сбор закрыт — рассылать нечего." }, 409);
+    if (!collection.collectUrl) return c.json({ error: "Нет ссылки на сбор — вставь её, прежде чем напоминать." }, 400);
     const waiting = unpaidRecipients(db, collection);
     if (waiting.length === 0) return c.json({ error: "Все уже отметились." }, 409);
     if (!bot) return c.json({ error: "Бот не запущен — рассылка недоступна" }, 503);

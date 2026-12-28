@@ -1,12 +1,18 @@
 import { useEffect, useState } from "react";
 import {
   autoSendLabel,
+  birthdayWhenLabel,
+  canCreateCollection,
+  collectionCardSubject,
+  collectionEdgeLine,
+  collectionMoneyLine,
+  collectionSendButtonLabel,
   collectionStatus,
-  describeDaysUntil,
-  formatDayMonth,
-  formatMoney,
   isCollectionActive,
+  isCollectionOverdue,
+  parseMoneyInput,
   recipientsPhrase,
+  recipientsSubject,
   COLLECTION_TEXT_MAX,
   COLLECTION_TITLE_MAX,
 } from "@planer/shared";
@@ -61,10 +67,19 @@ export type StatusTone = "sent" | "ready" | "pending";
  * ничего не происходит, и пилюля про рассылку выглядела бы как приглашение
  * дожать.
  */
-export function statusOf(row: Pick<CollectionRow, "collection" | "status" | "active">): { label: string; tone: StatusTone } {
+export function statusOf(
+  row: Pick<CollectionRow, "collection" | "status" | "active">,
+  today?: string,
+): { label: string; tone: StatusTone } {
   // Короче консольных формулировок намеренно: на 390 пилюля делит строку с
   // поводом и датой, и «Готово к отправке» роняло вторую строку.
   if (!row.active) return { label: "Закрыт", tone: "pending" };
+  if (today && isCollectionOverdue(row.collection, today)) {
+    return {
+      label: row.status === "sent" ? `Срок прошёл · ${row.collection.sentCount}` : "Срок прошёл",
+      tone: "pending",
+    };
+  }
   if (row.status === "sent") return { label: `Разослано · ${row.collection.sentCount}`, tone: "sent" };
   if (row.status === "ready") return { label: "Готово", tone: "ready" };
   return { label: "Нет ссылки", tone: "pending" };
@@ -80,70 +95,22 @@ export function statusOf(row: Pick<CollectionRow, "collection" | "status" | "act
  */
 export function roundStatus(campaign: Collection | null, today: string): { label: string; tone: StatusTone } {
   if (!campaign) return { label: "Нет ссылки", tone: "pending" };
-  return statusOf({
-    collection: campaign,
-    status: collectionStatus(campaign),
-    active: isCollectionActive(campaign, today),
-  });
+  return statusOf(
+    {
+      collection: campaign,
+      status: collectionStatus(campaign),
+      active: isCollectionActive(campaign, today),
+    },
+    today,
+  );
 }
 
-/** "5 августа · через 4 дня" — the date, and how far off it is. */
-export function whenLabel(birthday: UpcomingBirthday): string {
-  return `${birthday.birthDateLabel} · ${describeDaysUntil(birthday.daysUntil)}`;
-}
-
-export { recipientsPhrase };
-
-/**
- * "1 коллега" / "3 коллеги" / "5 коллег" — the nominative, for the line that
- * reads «Получат 3 коллеги». The two cases are separate functions on purpose:
- * «Получат 3 коллегам» is the mistake this prevents.
- */
-export function recipientsSubject(count: number): string {
-  const mod100 = count % 100;
-  const mod10 = count % 10;
-  if (mod100 >= 11 && mod100 <= 14) return `${count} коллег`;
-  if (mod10 === 1) return `${count} коллега`;
-  if (mod10 >= 2 && mod10 <= 4) return `${count} коллеги`;
-  return `${count} коллег`;
-}
-
-/** «по 1 000 ₽ · нужно 25 000 ₽» — только то, что заполнено. */
-export function moneyLine(c: { amountPerPerson: number | null; totalGoal: number | null }): string | null {
-  const parts: string[] = [];
-  if (c.amountPerPerson != null) parts.push(`по ${formatMoney(c.amountPerPerson)}`);
-  if (c.totalGoal != null) parts.push(`нужно ${formatMoney(c.totalGoal)}`);
-  return parts.length > 0 ? parts.join(" · ") : null;
-}
-
-/** Повод из одних пробелов поводом не считается. */
-export function canCreate(title: string): boolean {
-  return title.trim().length > 0;
-}
-
-/**
- * Повод и виновник — одной фразой через тире, в именительном.
- *
- * Та же форма, что в письме команде (`collectionMessage`): «Свадьба — Пётр
- * Иванов». Сервер отдаёт их порознь, и одно «Свадьба» в списке из трёх сборов
- * не говорит, на кого он. Склонять нечем — в базе лежит только `display_name`.
- */
-export function cardSubject(row: Pick<CollectionRow, "title" | "personName">): string {
-  return row.personName ? `${row.title} — ${row.personName}` : row.title;
-}
-
-/**
- * Подпись кнопки отправки.
- *
- * Дожим обязан говорить, что рассылка уже была, и когда: иначе второй тап
- * выглядит как первый, и админ шлёт команде третье письмо, думая, что первое
- * не ушло.
- */
-export function sendButtonLabel(preview: CollectionPreview): string {
-  if (preview.sendCount === 0) return `Разослать ${recipientsPhrase(preview.recipients.length)}`;
-  const when = preview.lastSentAt ? ` · рассылалось ${formatDayMonth(preview.lastSentAt.slice(0, 10))}` : "";
-  return `Напомнить ещё раз${when}`;
-}
+export const whenLabel = birthdayWhenLabel;
+export { recipientsPhrase, recipientsSubject };
+export const moneyLine = collectionMoneyLine;
+export const canCreate = canCreateCollection;
+export const cardSubject = collectionCardSubject;
+export const sendButtonLabel = collectionSendButtonLabel;
 
 /**
  * Тон пилюли по статусу: «Готово» ждёт кнопки админа (`need`), «Разослано» —
@@ -269,6 +236,13 @@ export function AdminCollections({
   // `active` только разносит их по секциям, ничего не пересортировывая.
   const openRows = rows === null ? null : rows.filter((row) => row.active);
   const closedRows = rows === null ? [] : rows.filter((row) => !row.active);
+  // Активный ДР-раунд живёт в «Идут сборы» (единый редактор) — не дублируем его в «Ближайших ДР».
+  const activeBirthdayEmployeeIds = new Set(
+    (openRows ?? [])
+      .filter((r) => r.collection.kind === "birthday" && r.collection.employeeId != null)
+      .map((r) => r.collection.employeeId!),
+  );
+  const birthdaysWithoutActiveRound = birthdays.filter((b) => !activeBirthdayEmployeeIds.has(b.employeeId));
 
   // Обработчики одни на оба списка: закрытый сбор открывают заново той же
   // карточкой, и две копии этих замыканий разъехались бы на первой же правке.
@@ -313,6 +287,7 @@ export function AdminCollections({
       <Group header="Идут сборы">
         <CollectionsList
           rows={openRows}
+          today={today}
           error={rowsError}
           // Не «сборов пока не было», когда они были и все закрыты: список
           // ниже прямо противоречил бы этой фразе.
@@ -349,7 +324,7 @@ export function AdminCollections({
           <Placeholder description="Ни у кого не указан день рождения — проставь даты в разделе «Работники»." />
         )}
 
-        {birthdays.map((birthday) => (
+        {birthdaysWithoutActiveRound.map((birthday) => (
           <BirthdayCard
             key={birthday.employeeId}
             birthday={birthday}
@@ -379,6 +354,7 @@ export function AdminCollections({
         {(closed) => (
           <CollectionsList
             rows={closed as CollectionRow[]}
+            today={today}
             // Ошибка загрузки уже показана в секции выше — второй раз тем же текстом незачем.
             error={null}
             emptyLabel="Сборов пока не было."
@@ -534,13 +510,7 @@ function NewCollectionForm({
   );
 }
 
-/** Пустое поле — это «не задано», а не ноль: сервер знает разницу. */
-function moneyValue(raw: string): number | null {
-  const trimmed = raw.trim();
-  if (!trimmed) return null;
-  const parsed = Number(trimmed);
-  return Number.isFinite(parsed) ? Math.round(parsed) : null;
-}
+const moneyValue = parseMoneyInput;
 
 /**
  * Шесть полей, одинаковых в форме создания и в редакторе.
@@ -551,6 +521,7 @@ function moneyValue(raw: string): number | null {
  */
 function CollectionFields({
   busy,
+  hideScheduleAndMoney = false,
   eventDate,
   deadline,
   amountPerPerson,
@@ -565,6 +536,7 @@ function CollectionFields({
   onMessageText,
 }: {
   busy: boolean;
+  hideScheduleAndMoney?: boolean;
   eventDate: string;
   deadline: string;
   amountPerPerson: string;
@@ -580,64 +552,68 @@ function CollectionFields({
 }) {
   return (
     <>
-      {/* `wrap` и база 140px: две нативные даты в 126px каждая на 320px теряли
-          «yyyy» под значком календаря; узкий экран — друг под другом. */}
-      <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
-        <label style={{ flex: "1 1 140px", minWidth: 0, display: "flex", flexDirection: "column", gap: 4 }}>
-          <span style={FIELD_LABEL_STYLE}>Дата события</span>
-          <input
-            type="date"
-            value={eventDate}
-            disabled={busy}
-            aria-label="Дата события"
-            style={DATE_INPUT_STYLE}
-            onChange={(e) => onEventDate(e.target.value)}
-          />
-        </label>
-        <label style={{ flex: "1 1 140px", minWidth: 0, display: "flex", flexDirection: "column", gap: 4 }}>
-          <span style={FIELD_LABEL_STYLE}>Скинуться до</span>
-          <input
-            type="date"
-            value={deadline}
-            disabled={busy}
-            aria-label="Скинуться до"
-            style={DATE_INPUT_STYLE}
-            onChange={(e) => onDeadline(e.target.value)}
-          />
-        </label>
-      </div>
+      {!hideScheduleAndMoney && (
+        <>
+          {/* `wrap` и база 140px: две нативные даты в 126px каждая на 320px теряли
+              «yyyy» под значком календаря; узкий экран — друг под другом. */}
+          <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
+            <label style={{ flex: "1 1 140px", minWidth: 0, display: "flex", flexDirection: "column", gap: 4 }}>
+              <span style={FIELD_LABEL_STYLE}>Дата события</span>
+              <input
+                type="date"
+                value={eventDate}
+                disabled={busy}
+                aria-label="Дата события"
+                style={DATE_INPUT_STYLE}
+                onChange={(e) => onEventDate(e.target.value)}
+              />
+            </label>
+            <label style={{ flex: "1 1 140px", minWidth: 0, display: "flex", flexDirection: "column", gap: 4 }}>
+              <span style={FIELD_LABEL_STYLE}>Скинуться до</span>
+              <input
+                type="date"
+                value={deadline}
+                disabled={busy}
+                aria-label="Скинуться до"
+                style={DATE_INPUT_STYLE}
+                onChange={(e) => onDeadline(e.target.value)}
+              />
+            </label>
+          </div>
 
-      {/* Подпись над полем, как у дат выше, а не плавающий заголовок `Input`:
-          тот на половине ширины режет лейбл до «По ск…» и «Н…» (замер на 320px),
-          и два вида полей в одной форме выглядели как две разные формы. */}
-      <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
-        <label style={{ flex: "1 1 120px", minWidth: 0, display: "flex", flexDirection: "column", gap: 4 }}>
-          <span style={FIELD_LABEL_STYLE}>По сколько</span>
-          <input
-            type="number"
-            inputMode="numeric"
-            placeholder="₽"
-            value={amountPerPerson}
-            disabled={busy}
-            aria-label="По сколько"
-            style={DATE_INPUT_STYLE}
-            onChange={(e) => onAmountPerPerson(e.target.value)}
-          />
-        </label>
-        <label style={{ flex: "1 1 120px", minWidth: 0, display: "flex", flexDirection: "column", gap: 4 }}>
-          <span style={FIELD_LABEL_STYLE}>Нужно всего</span>
-          <input
-            type="number"
-            inputMode="numeric"
-            placeholder="₽"
-            value={totalGoal}
-            disabled={busy}
-            aria-label="Нужно всего"
-            style={DATE_INPUT_STYLE}
-            onChange={(e) => onTotalGoal(e.target.value)}
-          />
-        </label>
-      </div>
+          {/* Подпись над полем, как у дат выше, а не плавающий заголовок `Input`:
+              тот на половине ширины режет лейбл до «По ск…» и «Н…» (замер на 320px),
+              и два вида полей в одной форме выглядели как две разные формы. */}
+          <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
+            <label style={{ flex: "1 1 120px", minWidth: 0, display: "flex", flexDirection: "column", gap: 4 }}>
+              <span style={FIELD_LABEL_STYLE}>По сколько</span>
+              <input
+                type="number"
+                inputMode="numeric"
+                placeholder="₽"
+                value={amountPerPerson}
+                disabled={busy}
+                aria-label="По сколько"
+                style={DATE_INPUT_STYLE}
+                onChange={(e) => onAmountPerPerson(e.target.value)}
+              />
+            </label>
+            <label style={{ flex: "1 1 120px", minWidth: 0, display: "flex", flexDirection: "column", gap: 4 }}>
+              <span style={FIELD_LABEL_STYLE}>Нужно всего</span>
+              <input
+                type="number"
+                inputMode="numeric"
+                placeholder="₽"
+                value={totalGoal}
+                disabled={busy}
+                aria-label="Нужно всего"
+                style={DATE_INPUT_STYLE}
+                onChange={(e) => onTotalGoal(e.target.value)}
+              />
+            </label>
+          </div>
+        </>
+      )}
 
       {/* Заголовки короткие: на телефоне `Input` режет свой лейбл многоточием,
           и «Ссылка на сбор (Сбербан…» не говорит ничего сверх самого поля. */}
@@ -676,6 +652,7 @@ function CollectionFields({
  */
 function CollectionsList({
   rows,
+  today,
   error,
   emptyLabel,
   employees,
@@ -687,6 +664,7 @@ function CollectionsList({
   onDeleted,
 }: {
   rows: CollectionRow[] | null;
+  today: string;
   error: string | null;
   /** Что сказать на пустом списке. Приходит извне: «сборов не было» и «открытых нет» — разные правды. */
   emptyLabel: string;
@@ -708,6 +686,7 @@ function CollectionsList({
         <CollectionCard
           key={row.collection.id}
           row={row}
+          today={today}
           employees={employees}
           viewerId={viewerId}
           open={openId === row.collection.id}
@@ -736,16 +715,11 @@ function OwnerLine({ children }: { children: string }) {
   return <p className="ui-hint ui-item__owner">{children}</p>;
 }
 
-/** Дедлайн главнее даты события — как в правиле активности. */
-function edgeLine(c: Collection): string | null {
-  if (c.deadline) return `до ${formatDayMonth(c.deadline)}`;
-  if (c.eventDate) return formatDayMonth(c.eventDate);
-  if (c.celebratedOn) return formatDayMonth(c.celebratedOn);
-  return null;
-}
+const edgeLine = collectionEdgeLine;
 
 function CollectionCard({
   row,
+  today,
   employees,
   viewerId,
   open,
@@ -755,6 +729,7 @@ function CollectionCard({
   onDeleted,
 }: {
   row: CollectionRow;
+  today: string;
   employees: Employee[];
   viewerId: number | null;
   open: boolean;
@@ -763,7 +738,7 @@ function CollectionCard({
   onSent: (delivered: number, intended: number) => void;
   onDeleted: () => void;
 }) {
-  const status = statusOf(row);
+  const status = statusOf(row, today);
   const subtitle = [moneyLine(row.collection), edgeLine(row.collection)].filter(Boolean).join(" · ");
   const [closing, setClosing] = useState(false);
   /** Отказ рисуется на самой строке: экран — один длинный скролл, и сообщение
@@ -833,6 +808,7 @@ function CollectionCard({
       {open && (
         <CollectionEditor
           row={row}
+          today={today}
           employees={employees}
           viewerId={viewerId}
           onChanged={onChanged}
@@ -846,6 +822,7 @@ function CollectionCard({
 
 function CollectionEditor({
   row,
+  today,
   employees,
   viewerId,
   onChanged,
@@ -853,6 +830,7 @@ function CollectionEditor({
   onDeleted,
 }: {
   row: CollectionRow;
+  today: string;
   employees: Employee[];
   viewerId: number | null;
   onChanged: () => Promise<void>;
@@ -1017,6 +995,7 @@ function CollectionEditor({
 
         <CollectionFields
           busy={busy}
+          hideScheduleAndMoney={isBirthday}
           eventDate={eventDate}
           deadline={deadline}
           amountPerPerson={amountPerPerson}
@@ -1030,6 +1009,40 @@ function CollectionEditor({
           onCollectUrl={(v) => { setCollectUrl(v); setConfirming(false); }}
           onMessageText={(v) => { setMessageText(v); setConfirming(false); }}
         />
+
+        {isBirthday && collection.employeeId != null && collection.collectUrl && collection.sendCount === 0 && collection.closedAt == null && !isCollectionOverdue(collection, today) && (
+          <Cell
+            after={
+              <Switch
+                checked={Boolean(collection.autoSendOn)}
+                disabled={busy}
+                aria-label="Бот рассылает сам"
+                onChange={() => {
+                  void (async () => {
+                    setSaving(true);
+                    setError(null);
+                    try {
+                      const patch = collection.autoSendOn ? { autoSendOn: null } : { armAutoSend: true };
+                      await apiClient.saveBirthdayRound(collection.employeeId!, patch);
+                      await onChanged();
+                    } catch (err) {
+                      setError(err instanceof Error ? err.message : "Не удалось сохранить автоотправку");
+                      setErrorAt("save");
+                    } finally {
+                      setSaving(false);
+                    }
+                  })();
+                }}
+              />
+            }
+            subtitle={
+              autoSendLabel(collection.autoSendOn, today, collection) ??
+              "Разошлёшь сам — бот ждёт твоей кнопки"
+            }
+          >
+            Бот рассылает сам
+          </Cell>
+        )}
 
         <ActionButton kind="primary" compact stretched loading={saving} disabled={busy} onClick={() => void handleSave()}>
           Сохранить
@@ -1398,7 +1411,7 @@ function BirthdayCard({ birthday, today, open, onToggle, onChanged, onSent }: Ca
             И только пока раунд активен: закрытый сервер вооружить отказывается,
             и без этой проверки тумблер молча ничего не делал бы 200-м ответом
             без единой правки — баг из ledger. */}
-        {birthday.campaign?.collectUrl && birthday.campaign.sendCount === 0 && isCollectionActive(birthday.campaign, today) && (
+        {birthday.campaign?.collectUrl && birthday.campaign.sendCount === 0 && birthday.campaign.closedAt == null && !isCollectionOverdue(birthday.campaign, today) && (
           <>
             <Cell
               after={

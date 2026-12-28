@@ -28,7 +28,7 @@ import { unassign } from "../../weekend/weekend-service";
 import { refreshAdminCommands } from "../../bot/bot";
 import type { Config } from "../../config";
 import type { Db } from "../../db/client";
-import { foodOrders, swapRequests, type Employee as EmployeeRow } from "../../db/schema";
+import { collections, foodOrders, swapRequests, type Employee as EmployeeRow } from "../../db/schema";
 import { closeOrderWithMessages } from "../../food/food-close";
 import { deliverFoodCloseMessages } from "../../food/food-close-delivery";
 import { recordAudit } from "../../repo/audit";
@@ -415,6 +415,19 @@ export function createEmployeesRoutes(deps: { db: Db; config: Config; bot?: Bot 
         const res = closeOrderWithMessages(db, order, { id: actorId, isAdmin: true }, "closed");
         if (res.ok) closedOrderIds.push(order.id);
       }
+      // 4b. Неразосланные открытые ДР-раунды уходящего закрываем, чтобы не
+      // висели в «Идут сборы» без смысла.
+      db.update(collections)
+        .set({ closedAt: new Date() })
+        .where(
+          and(
+            eq(collections.kind, "birthday"),
+            eq(collections.employeeId, id),
+            eq(collections.sendCount, 0),
+            isNull(collections.closedAt),
+          ),
+        )
+        .run();
       // 5. Рабочие смены с сегодня — «Не назначено», как и раньше.
       const freedShifts = listShiftsByEmployee(db, id).filter((s) => s.date >= today).length;
       const archived = archiveEmployee(db, id, today);

@@ -10,6 +10,7 @@ import {
   formatDayMonth,
   formatMoney,
   isCollectionActive,
+  isCollectionOverdue,
   recipientsPhrase,
   type CollectionShape,
   type CollectionSortable,
@@ -57,26 +58,33 @@ describe("isCollectionActive", () => {
     expect(isCollectionActive({ ...closed, closedAt: null }, "2026-08-10")).toBe(true);
   });
 
-  it("дедлайн главнее даты события", () => {
+  it("дедлайн главнее даты события — просроченный остаётся активным до закрытия", () => {
     const c = shape({ deadline: "2026-08-09", eventDate: "2026-12-31" });
-    expect(isCollectionActive(c, "2026-08-10")).toBe(false);
+    expect(isCollectionActive(c, "2026-08-10")).toBe(true);
     expect(isCollectionActive({ ...c, deadline: "2026-08-10" }, "2026-08-10")).toBe(true);
   });
 
-  it("без дедлайна судит дата события, и сам день события ещё активен", () => {
+  it("без дедлайна сбор без closedAt остаётся активным и после даты события", () => {
     const c = shape({ eventDate: "2026-08-10" });
     expect(isCollectionActive(c, "2026-08-10")).toBe(true);
-    expect(isCollectionActive(c, "2026-08-11")).toBe(false);
+    expect(isCollectionActive(c, "2026-08-11")).toBe(true);
   });
 
-  it("у дня рождения роль дедлайна играет сам праздник", () => {
+  it("у дня рождения сбор жив до явного закрытия", () => {
     const c = shape({ kind: "birthday", employeeId: 7, title: null, celebratedOn: "2026-08-10" });
     expect(isCollectionActive(c, "2026-08-10")).toBe(true);
-    expect(isCollectionActive(c, "2026-08-11")).toBe(false);
+    expect(isCollectionActive(c, "2026-08-11")).toBe(true);
   });
 
   it("сбор без единой даты висит, пока его не закроют", () => {
     expect(isCollectionActive(shape(), "2099-01-01")).toBe(true);
+  });
+
+  it("isCollectionOverdue определяет просрочку только для открытого сбора", () => {
+    expect(isCollectionOverdue(shape({ deadline: "2026-08-09", eventDate: "2026-12-31" }), "2026-08-10")).toBe(true);
+    expect(isCollectionOverdue(shape({ deadline: "2026-08-10" }), "2026-08-10")).toBe(false);
+    expect(isCollectionOverdue(shape({ deadline: "2026-08-09", closedAt: new Date("2026-08-10") }), "2026-08-10")).toBe(false);
+    expect(isCollectionOverdue(shape({ kind: "birthday", employeeId: 7, title: null, celebratedOn: "2026-08-09" }), "2026-08-10")).toBe(true);
   });
 });
 
@@ -161,7 +169,7 @@ describe("collectionMessage", () => {
         "",
         "Сбор: https://example.test/c/1",
         "",
-        "Ссылка всегда есть в мини-приложении, вкладка «Команда».",
+        "Ссылка всегда есть в мини-приложении, раздел «Сборы».",
       ].join("\n"),
     );
   });
@@ -185,7 +193,7 @@ describe("collectionMessage", () => {
         "",
         "Сбор: https://example.test/c/1",
         "",
-        "Ссылка всегда есть в мини-приложении, вкладка «Команда».",
+        "Ссылка всегда есть в мини-приложении, раздел «Сборы».",
       ].join("\n"),
     );
   });

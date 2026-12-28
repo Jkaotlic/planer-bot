@@ -93,15 +93,16 @@ describe("listCollections", () => {
     expect(titles).toEqual(["Общий", "Про другого"]);
   });
 
-  it("marks active and closed, and puts the active ones first", () => {
+  it("marks active and closed, and keeps overdue open collections active until closed", () => {
     const db = makeTestDb();
     const viewer = person(db, "Viewer", 1);
-    const gone = createCustomCollection(db, blank({ title: "Прошлый", deadline: "2026-08-01" }));
-    createCustomCollection(db, blank({ title: "Идёт", deadline: "2026-08-20" }));
+    const overdue = createCustomCollection(db, blank({ title: "Прошлый", deadline: "2026-08-01" }));
+    const closed = createCustomCollection(db, blank({ title: "Закрыт", deadline: "2026-08-20" }));
+    setCollectionClosed(db, closed.id, true, new Date("2026-08-05T09:00:00Z"));
 
     const rows = listCollections(db, TODAY, viewer);
-    expect(rows.map((r) => [r.title, r.active])).toEqual([["Идёт", true], ["Прошлый", false]]);
-    expect(rows.find((r) => r.collection.id === gone.id)!.active).toBe(false);
+    expect(rows.map((r) => [r.title, r.active])).toEqual([["Прошлый", true], ["Закрыт", false]]);
+    expect(rows.find((r) => r.collection.id === overdue.id)!.active).toBe(true);
   });
 });
 
@@ -335,9 +336,8 @@ describe("collectionsForWorker", () => {
       if (c.id !== draft.id) markCollectionSent(db, c.id, 2, new Date("2026-08-05T09:00:00Z"), []);
     }
 
-    // Exactly one of four survives, and the other three fail for three different
-    // reasons — a filter that drops everything would not pass this.
-    expect(collectionsForWorker(db, TODAY, me).map((c) => c.title)).toEqual(["Про другого"]);
+    // Просроченный, но не закрытый сбор остаётся видимым работнику (кнопка «Я перевёл» жива до «Собрали»).
+    expect(collectionsForWorker(db, TODAY, me).map((c) => c.title)).toEqual(["Просроченный", "Про другого"]);
   });
 });
 

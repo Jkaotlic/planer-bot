@@ -1,5 +1,5 @@
 import type { Bot } from "grammy";
-import { COLLECTION_SEND_HOUR, autoSendDateFor, autoSendLabel, clampTelegramText, formatDayMonth, isCollectionActive } from "@planer/shared";
+import { COLLECTION_SEND_HOUR, autoSendDateFor, autoSendLabel, clampTelegramText, formatDayMonth, isCollectionOverdue } from "@planer/shared";
 import type { Db } from "../db/client";
 import type { Collection } from "../db/schema";
 import { notifyUser } from "../bot/notify";
@@ -60,7 +60,7 @@ export function attachLink(
   // День считает `shared`, а не этот модуль: ту же арифметику повторяют обе
   // консоли, когда переключатель включают обратно.
   const arming =
-    url !== round.collectUrl && round.sendCount === 0 && isCollectionActive(round, asOf);
+    url !== round.collectUrl && round.sendCount === 0 && round.closedAt == null && !isCollectionOverdue(round, asOf);
   const autoSendOn = arming && round.celebratedOn ? autoSendDateFor(round.celebratedOn, asOf) : null;
   const result = updateCollection(db, round.id, { collectUrl: url, ...(autoSendOn ? { autoSendOn } : {}) });
   if (!result.ok) throw new Error(result.error);
@@ -139,7 +139,7 @@ export async function notifyLinkReady(
   actorEmployeeId: number,
   today: string,
 ): Promise<number> {
-  if (!isCollectionActive(round, today)) return 0;
+  if (round.closedAt != null || isCollectionOverdue(round, today)) return 0;
 
   const actorName = getEmployeeById(db, actorEmployeeId)?.displayName ?? "Админ";
   const personName =
