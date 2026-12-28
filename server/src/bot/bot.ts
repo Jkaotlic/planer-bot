@@ -30,10 +30,12 @@ import { setPaid } from "../collections/payment-service";
 import { setNoticeMuted } from "../repo/notice-prefs";
 import { recordAudit } from "../repo/audit";
 import { ackCoverageDate, reminderHour } from "../repo/settings";
+import { getShift } from "../repo/shifts";
+import { markShiftAcknowledged } from "../repo/shift-ack";
 import { installBlockedTracker, clearBotBlocked } from "./blocked-tracker";
 import { issueToken } from "../auth/jwt";
 import { teamNow } from "../util/team-time";
-import { addressOf, parseSavedQrStyle, addDaysIso, mondayOfIso, ADMIN_NOTICE_KINDS, ADMIN_NOTICE_LABELS, autoSendDateFor, autoSendLabel, canAnnounce, canAddOwnShifts, isCollectionOverdue, formatDayMonth } from "@planer/shared";
+import { addressOf, parseSavedQrStyle, addDaysIso, mondayOfIso, ADMIN_NOTICE_KINDS, ADMIN_NOTICE_LABELS, autoSendDateFor, autoSendLabel, canAnnounce, canAddOwnShifts, isCollectionOverdue, formatDayMonth, shiftAckSignature } from "@planer/shared";
 import { buildWeekImage, type WeekImage } from "./week-image";
 import { buildQrImage } from "./qr-image";
 import { mainKeyboard, BTN_WEEK, BTN_MY_SHIFTS, BTN_MY_WEEK, BTN_SERVICES, LEGACY_BTN_FOOD, BTN_REMINDERS, BTN_ADMIN, BTN_BUG } from "./keyboard";
@@ -53,6 +55,7 @@ import {
   weekendConfirmedAdminText,
   weekendDeclinedAdminText,
   collectionPaidDoneKeyboard,
+  mondayShiftAckDoneKeyboard,
 } from "./notify";
 import { slotLineOf, swapAuditPayload } from "../util/message-lines";
 import { outsidePoolFacts } from "../swap/duty-notice";
@@ -238,7 +241,7 @@ export function remindersStateText(enabled: boolean, hour: string): string {
   // всегда, а любую смену админ может включить или выключить.
   return enabled
     ? `🔔 Напоминания о сменах включены — пишу накануне в ${hour}, если смена меняет твой день: ранняя, утренняя, вечерняя, ночная, дежурство. Про какие именно — решает админ.`
-    : "🔕 Напоминания о сменах выключены — про смены не пишу. Чек-лист дежурного приходит всё равно: это рабочая инструкция на смену.";
+    : "🔕 Напоминания о сменах выключены — про смены не пишу. Чек-лист дежурного и подтверждение смен понедельника приходят всё равно: это рабочие уведомления.";
 }
 
 export function remindersKeyboard(enabled: boolean): InlineKeyboard {
@@ -1647,13 +1650,52 @@ export function createBot(deps: BotDeps): Bot {
       // cosmetic button-swap below so a transient Telegram failure on that edit
       // can never cost them this.
       await ctx.reply(
-        "Напоминания о сменах выключены. Чек-лист дежурного будет приходить всё равно — это рабочая инструкция на смену. " +
+        "Напоминания о сменах выключены. Чек-лист дежурного и подтверждение смен понедельника будут приходить всё равно — это рабочие уведомления. " +
           "Вернуть напоминания — командой /notifications или в мини-аппе, «Мои смены».",
       );
     }
     // Only the buttons are rewritten: the reminder itself is still the useful part
     // of the message, and replacing it would delete tomorrow's shift time.
     await safeEdit(() => ctx.editMessageReplyMarkup({ reply_markup: remindersKeyboard(enabled) }));
+  });
+
+  /**
+   * Подтверждение смены понедельника («Я знаю о смене»).
+   *
+   * Привязано к `(shiftId, employeeId, signature)`, поэтому старое письмо после
+   * переназначения или удаления смены не ставит чужую отметку.
+   */
+  bot.callbackQuery(/^shift:ack:(\d+)$/, async (ctx) => {
+    const who = acting(ctx.from.id);
+    if (!who.ok) {
+      await ctx.answerCallbackQuery({ text: who.text });
+      return;
+    }
+    const shiftId = Number(ctx.match[1]);
+    const shift = getShift(db, shiftId);
+    if (!shift || shift.employeeId !== who.me.id || shift.start == null || shift.end == null) {
+      await safeAnswer(ctx, { text: "Эта смена больше не на тебе" }, "shift ack stale");
+      await safeEdit(() => ctx.editMessageReplyMarkup());
+      return;
+    }
+    const signature = shiftAckSignature({ date: shift.date, start: shift.start, end: shift.end });
+    const { newlyAcknowledged } = markShiftAcknowledged(db, shift.id, who.me.id, signature, new Date());
+    if (newlyAcknowledged) {
+      recordAudit(db, "shift_acknowledged", who.me.id, {
+        employeeId: who.me.id,
+        displayName: who.me.displayName,
+        shiftId: shift.id,
+        date: shift.date,
+        timeRange: `${shift.start}–${shift.end}`,
+      });
+    }
+    const appUrl = config.publicUrl ? `${config.publicUrl}/app/` : undefined;
+    await safeAnswer(
+      ctx,
+      { text: newlyAcknowledged ? "Отметил, больше не напоминаю ✓" : "Ты уже подтвердил(а) эту смену ✓" },
+      "shift ack answer",
+    );
+    await safeEdit(() => ctx.editMessageReplyMarkup({ reply_markup: mondayShiftAckDoneKeyboard(shift.id, appUrl) }));
   });
 
   /**

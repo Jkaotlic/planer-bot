@@ -50,6 +50,7 @@ export const AUDIT_TYPES = [
   "collection_closed", "collection_deleted", "collection_payment_marked",
   "collection_reminded", "collection_auto_send_failed", "collection_link_set",
   "reminder_undeliverable", "reminders_dispatched", "coverage_advice_sent", "coverage_acknowledged",
+  "shift_acknowledged", "shift_ack_admin_report",
   "holidays_refreshed", "holidays_refresh_failed", "holidays_auto_changed", "calendar_day_set",
   "announcement_sent",
   // Опросы и заказы еды запускает любой работник, а не админ — журнал должен
@@ -648,6 +649,16 @@ const DESCRIBERS: Record<AuditType, Describer> = {
     icon: "🔔",
     title: "Разосланы напоминания на завтра",
     lines: [`на ${dayLabel(p.forDate)}`, `${num(p.sent) ?? 0} из ${num(p.considered) ?? 0} человек`],
+  }),
+  shift_acknowledged: (p) => ({
+    icon: "✅",
+    title: "Смена подтверждена",
+    lines: [personLabel(p, "displayName"), `${dayLabel(p.date)} · ${str(p.timeRange) ?? "—"}`],
+  }),
+  shift_ack_admin_report: (p) => ({
+    icon: "⚠️",
+    title: "Админам ушла сводка неподтверждённых смен",
+    lines: [`на ${dayLabel(p.mondayDate)}`, `не подтвердили: ${num(p.missing) ?? 0}`],
   }),
   holidays_refreshed: (p) => ({
     icon: "📅",

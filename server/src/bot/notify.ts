@@ -297,6 +297,47 @@ export async function notifyReminder(
   }
 }
 
+/**
+ * Клавиатура подтверждения смены понедельника: без кнопки 🔕 — это рабочее
+ * подтверждение, которое приходит независимо от `remindersEnabled`.
+ */
+export function mondayShiftAckKeyboard(shiftId: number, appUrl?: string): InlineKeyboard {
+  const kb = new InlineKeyboard().text("✅ Я знаю о смене", `shift:ack:${shiftId}`);
+  if (appUrl) kb.row().webApp("📋 Мои смены", appUrl);
+  return kb;
+}
+
+/** Та же клавиатура после нажатия: повторный тап на любом письме лишь подтвердит факт. */
+export function mondayShiftAckDoneKeyboard(shiftId: number, appUrl?: string): InlineKeyboard {
+  const kb = new InlineKeyboard().text("✓ Знаю о смене", `shift:ack:${shiftId}`);
+  if (appUrl) kb.row().webApp("📋 Мои смены", appUrl);
+  return kb;
+}
+
+/** Отправка напоминания о смене понедельника с кнопкой «Я знаю о смене». */
+export async function notifyMondayShiftAck(
+  bot: Bot,
+  telegramUserId: number,
+  shiftId: number,
+  text: string,
+  appUrl?: string,
+): Promise<{ ok: true; messageId: number } | Extract<SendOutcome, { ok: false }>> {
+  try {
+    const message = await bot.api.sendMessage(telegramUserId, text, {
+      reply_markup: mondayShiftAckKeyboard(shiftId, appUrl),
+    });
+    return { ok: true, messageId: message.message_id };
+  } catch (err) {
+    console.error(`notifyMondayShiftAck: failed for ${telegramUserId}:`, safeErrorMessage(err));
+    const telegram = err instanceof GrammyError ? err : undefined;
+    return {
+      ok: false,
+      permanent: isUnreachableChatError(err),
+      errorCode: telegram?.error_code,
+    };
+  }
+}
+
 /** Sends a swap proposal with inline Принять/Отклонить buttons routed to `swap:<action>:<requestId>` callbacks. */
 export async function notifySwapProposal(bot: Bot, telegramUserId: number, requestId: number, text: string): Promise<boolean> {
   const kb = new InlineKeyboard().text("✅ Принять", `swap:accept:${requestId}`).text("✖ Отклонить", `swap:decline:${requestId}`);

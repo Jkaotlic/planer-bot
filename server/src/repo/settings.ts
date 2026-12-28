@@ -13,6 +13,7 @@ import { appSettings, type AppSetting } from "../db/schema";
 const SWAPS_LOCKED = "swaps_locked";
 const REMINDER_HOUR = "reminder_hour";
 const COVERAGE_ADVICE_SENT_ON = "coverage_advice_sent_on";
+const MONDAY_ACK_REPORT_FOR = "monday_ack_report_for";
 const HOLIDAYS_AUTO = "holidays_auto";
 const HOLIDAYS_CHECKED_ON = "holidays_checked_on";
 const HOLIDAYS_STATE = "holidays_state";
@@ -133,6 +134,21 @@ export function pruneCoverageAcks(db: Db, today: string): void {
 export function restoreCoverageAdviceSent(db: Db, previous: string | null): void {
   if (previous === null) db.delete(appSettings).where(eq(appSettings.key, COVERAGE_ADVICE_SENT_ON)).run();
   else putSetting(db, COVERAGE_ADVICE_SENT_ON, previous, null);
+}
+
+/** За какой понедельник воскресная сводка админам уже ушла (или молча закрыта). */
+export function mondayAckReportFor(db: Db): string | null {
+  return readSetting(db, MONDAY_ACK_REPORT_FOR)?.value ?? null;
+}
+
+export function markMondayAckReportSent(db: Db, mondayDate: string): void {
+  putSetting(db, MONDAY_ACK_REPORT_FOR, mondayDate, null);
+}
+
+/** Вернуть отметку сводки админам, если отправка не дошла ни до одного админа. */
+export function restoreMondayAckReportSent(db: Db, previous: string | null): void {
+  if (previous === null) db.delete(appSettings).where(eq(appSettings.key, MONDAY_ACK_REPORT_FOR)).run();
+  else putSetting(db, MONDAY_ACK_REPORT_FOR, previous, null);
 }
 
 /**

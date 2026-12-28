@@ -9,7 +9,7 @@ import { createShift, updateShift, deleteShift } from "../repo/shifts";
 import { hasEveningReminder, addReminder } from "../repo/reminders";
 import { listRecentAudit } from "../repo/audit";
 import { setReminderHour } from "../repo/settings";
-import { ENTRY_LOCATION_MAX, prevDate, validateReminderTemplate } from "@planer/shared";
+import { ENTRY_LOCATION_MAX, validateReminderTemplate } from "@planer/shared";
 import { runReminderTick } from "./reminder-service";
 import type { Db } from "../db/client";
 
@@ -976,16 +976,19 @@ describe("дежурство напоминает один раз на отре�
   });
 
   it("обычная смена по-прежнему напоминает каждый вечер", async () => {
-    // Правило про отрезок — про дежурства. «Завтра утренняя, подъём в 07:00»
-    // нужна каждый день: у неё в письме есть то, что меняется от дня ко дню.
+    // Правило про отрезок — про дежурства. «Завтра утренняя» нужна каждый день:
+    // у неё в письме есть то, что меняется от дня ко дню. Берём вт–ср, потому что
+    // понедельничную утреннюю ведёт отдельный тик `runMondayAckTick` с подтверждением.
     const db = makeTestDb();
     const anya = linkedEmployee(db, "Аня", 936);
-    createShift(db, { date: SUNDAY, start: "08:00", end: "17:00", employeeId: anya.id });
-    createShift(db, { date: MONDAY, start: "08:00", end: "17:00", employeeId: anya.id });
+    const tuesday = "2026-06-02";
+    const wednesday = "2026-06-03";
+    createShift(db, { date: tuesday, start: "08:00", end: "17:00", employeeId: anya.id });
+    createShift(db, { date: wednesday, start: "08:00", end: "17:00", employeeId: anya.id });
     const { bot, sent } = testBot();
 
-    expect(await runReminderTick(db, bot, { date: prevDate(SUNDAY), time: "20:05" })).toBe(1);
-    expect(await runReminderTick(db, bot, { date: SUNDAY, time: "20:05" })).toBe(1);
+    expect(await runReminderTick(db, bot, { date: MONDAY, time: "20:05" })).toBe(1);
+    expect(await runReminderTick(db, bot, { date: tuesday, time: "20:05" })).toBe(1);
     expect(sent).toHaveLength(2);
   });
 });

@@ -385,6 +385,36 @@ export const reminderLog = sqliteTable(
   (t) => [uniqueIndex("reminder_shift_kind").on(t.shiftId, t.kind)],
 );
 
+/**
+ * Состояние напоминаний с подтверждением о сменах понедельника.
+ *
+ * Первичный ключ `(shift_id, employee_id)`: при обмене или переназначении
+ * смена остаётся той же строкой, а получатель меняется — новый владелец должен
+ * подтвердить её сам. `signature` фиксирует дату и часы, чтобы правка времени
+ * (Утро → Ночь) сбрасывала старое подтверждение.
+ *
+ * `onDelete: "cascade"` у обеих ссылок: удалённой смене или сотруднику
+ * подтверждать больше нечего, и удаление не должно спотыкаться о FK.
+ */
+export const shiftAckState = sqliteTable(
+  "shift_ack_state",
+  {
+    shiftId: integer().notNull().references(() => shifts.id, { onDelete: "cascade" }),
+    employeeId: integer().notNull().references(() => employees.id, { onDelete: "cascade" }),
+    signature: text().notNull(),
+    fridaySentAt: integer({ mode: "timestamp" }),
+    saturdaySentAt: integer({ mode: "timestamp" }),
+    lastSentAt: integer({ mode: "timestamp" }),
+    sentCount: integer().notNull().default(0),
+    acknowledgedAt: integer({ mode: "timestamp" }),
+    undeliverableAt: integer({ mode: "timestamp" }),
+  },
+  (t) => [
+    primaryKey({ columns: [t.shiftId, t.employeeId] }),
+    index("shift_ack_state_employee").on(t.employeeId),
+  ],
+);
+
 export const auditLog = sqliteTable("audit_log", {
   id: integer().primaryKey({ autoIncrement: true }),
   type: text().$type<AuditType>().notNull(),
@@ -594,6 +624,7 @@ export type SwapRequest = typeof swapRequests.$inferSelect;
 export type NewSwapRequest = typeof swapRequests.$inferInsert;
 export type ReminderLog = typeof reminderLog.$inferSelect;
 export type NewReminderLog = typeof reminderLog.$inferInsert;
+export type ShiftAckState = typeof shiftAckState.$inferSelect;
 export type AuditLog = typeof auditLog.$inferSelect;
 export type NewAuditLog = typeof auditLog.$inferInsert;
 /**

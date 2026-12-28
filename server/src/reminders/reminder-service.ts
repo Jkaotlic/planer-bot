@@ -13,6 +13,8 @@ import {
   addressOf,
   coworkersEnumeration,
   isAbsentOn,
+  isMondayAckCandidate,
+  shiftAckSignature,
   clampTelegramText,
   TELEGRAM_TEXT_SAFE_MAX,
 } from "@planer/shared";
@@ -22,6 +24,7 @@ import { employeesByIds, getEmployeeById } from "../repo/employees";
 import { getTemplate, templatesByIds } from "../repo/templates";
 import { reminderHour } from "../repo/settings";
 import { hasEveningReminder, eveningReminderKind, addReminder } from "../repo/reminders";
+import { isShiftAcknowledged } from "../repo/shift-ack";
 import { recordAudit, saveReminderDispatchAudit, type ReminderDelivery } from "../repo/audit";
 import { notifyReminder } from "../bot/notify";
 import { safeErrorMessage } from "../util/safe-error";
@@ -199,7 +202,7 @@ function isNonShiftKind(shift: Shift, template: ShiftTemplate | undefined): bool
  * с пересечением, чтобы увидеть больничный, начатый раньше; сами соседи — только
  * смены, начинающиеся в этот день.
  */
-function coworkerNamesFor(db: Db, shift: { date: string; kind: ReminderKind; employeeId: number | null }): string[] {
+export function coworkerNamesFor(db: Db, shift: { date: string; kind: ReminderKind; employeeId: number | null }): string[] {
   const dayShifts = listShiftsOverlapping(db, shift.date, shift.date);
   // Люди и виды смен дня — по запросу на всех, а не на соседа: перечень строится для
   // каждого письма, и запрос на соседа давал квадрат от команды за вечер.
@@ -260,7 +263,16 @@ function prepareReminder(db: Db, shiftId: number, pass: ReminderPass) {
   if (!wantsReminder({ start, end, category: shift.category, templateId: shift.templateId }, template)) return;
   if (hasEveningReminder(db, shift.id, employeeId)) return;
   const owner = getEmployeeById(db, employeeId);
-  if (!owner?.isActive || !owner.remindersEnabled || owner.telegramUserId == null) return;
+  if (!owner?.isActive || owner.telegramUserId == null) return;
+  // Смены понедельника (Утро/Вечер/Ночь) у не-наблюдателей ведёт отдельный тик
+  // `runMondayAckTick` с кнопкой «Я знаю о смене»: в воскресенье вечером не
+  // дублируем второе письмо, а утром понедельника пропускаем уже подтверждённую.
+  const handlesMondayAck = !owner.isObserver && isMondayAckCandidate(shift, template);
+  if (handlesMondayAck) {
+    if (pass.mode === "evening") return;
+    if (isShiftAcknowledged(db, shift.id, employeeId, shiftAckSignature({ date: shift.date, start, end }))) return;
+  }
+  if (!owner.remindersEnabled) return;
   if (isAbsentOn(listEmployeeShiftsOverlapping(db, employeeId, shift.date, shift.date), employeeId, shift.date)) return;
 
   const run = runOf(db, shift, template);

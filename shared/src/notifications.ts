@@ -21,6 +21,7 @@ export const ADMIN_NOTICE_KINDS = [
   "celebrations",
   "bug_reports",
   "coverage",
+  "shift_ack",
 ] as const;
 
 export type AdminNoticeKind = (typeof ADMIN_NOTICE_KINDS)[number];
@@ -39,5 +40,9 @@ export const ADMIN_NOTICE_LABELS: Record<AdminNoticeKind, { title: string; hint:
   coverage: {
     title: "Пробелы в графике",
     hint: "Вечерний совет: где на неделе вперёд нет смен или людей меньше нормы.",
+  },
+  shift_ack: {
+    title: "Подтверждение смен понедельника",
+    hint: "В воскресенье в 20:00 — кто ещё не подтвердил утреннюю, вечернюю или ночную смену понедельника.",
   },
 };

@@ -17,6 +17,7 @@ export * from "./coverage";
 export * from "./calendar";
 export * from "./start-tab";
 export * from "./reminder";
+export * from "./monday-ack";
 export * from "./csv-encoding";
 export * from "./roster-summary";
 export * from "./restrictions-summary";

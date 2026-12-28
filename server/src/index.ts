@@ -10,6 +10,7 @@ import { shutdownSafely } from "./bot/lifecycle";
 import { keepPolling } from "./bot/polling";
 import { createTelegramLiveness } from "./bot/telegram-liveness";
 import { runReminderTick } from "./reminders/reminder-service";
+import { runMondayAckTick } from "./reminders/monday-ack-service";
 import { runChecklistTick } from "./reminders/checklist-tick";
 import { runCoverageAdviceTick } from "./reminders/coverage-advice";
 import { runHolidayTick } from "./holidays/holiday-tick";
@@ -68,6 +69,8 @@ const fetchHolidays = xmlcalendarFetcher();
 // свои круги сам, а не держит соседей.
 const tickRound = createTickScheduler([
     { name: "reminder", run: () => runReminderTick(db, bot, () => teamNow(config.teamTz), config.publicUrl, config.shiftReminderWidgetEnabled) },
+    // Подтверждение смен понедельника (Пт 18:00, Сб днём, Вс каждые 2 ч, Вс 20:00 админам).
+    { name: "monday-ack", run: () => runMondayAckTick(db, bot, () => teamNow(config.teamTz), Date.now, config.publicUrl) },
     // В тот же массив: чек-лист уходит с началом смены дежурного, а не по
     // общему часу, поэтому ему нужен тот же пятиминутный тик.
     { name: "checklist", run: () => runChecklistTick(db, bot, config, teamNow(config.teamTz)) },
