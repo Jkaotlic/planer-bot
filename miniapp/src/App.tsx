@@ -322,7 +322,7 @@ export function App() {
   // ссылку прислали не по ошибке, просто угадали не ту вкладку.
   useEffect(() => {
     if (!data || tab !== "admin" || data.me.isAdmin) return;
-    setTab(data.me.isObserver ? "announce" : "mine");
+    setTab(data.me.canAnnounce ? "announce" : "mine");
   }, [data, tab]);
 
   /**
