@@ -596,6 +596,35 @@ describe("POST /api/admin/employees/:id/role", () => {
     expect(res.status).toBe(403);
   });
 
+  it("refuses promoting an unlinked worker to admin (400)", async () => {
+    const db = makeTestDb();
+    const unlinked = createEmployee(db, { displayName: "Без Телеги" });
+    const app = createApp({ db, config });
+    const adminToken = await tokenFor(app, 111);
+    const res = await app.request(`/api/admin/employees/${unlinked.id}/role`, authedJson(adminToken, { isAdmin: true }));
+    expect(res.status).toBe(400);
+    expect(getEmployeeById(db, unlinked.id)?.isAdmin).toBe(false);
+  });
+
+  it("unlinks Telegram, issues a fresh invite token, and blocks unlinking the last admin", async () => {
+    const db = makeTestDb();
+    const w = worker(db, "Оля", 555);
+    const app = createApp({ db, config });
+    const adminToken = await tokenFor(app, 111);
+
+    const admin = getByTelegramId(db, 111)!;
+    const blocked = await app.request(`/api/admin/employees/${admin.id}/unlink`, authedJson(adminToken, {}));
+    expect(blocked.status).toBe(400);
+    expect((await blocked.json()).error).toBe("last_admin");
+
+    const ok = await app.request(`/api/admin/employees/${w.id}/unlink`, authedJson(adminToken, {}));
+    expect(ok.status).toBe(200);
+    const body = await ok.json();
+    expect(body.employee.telegramUserId).toBeNull();
+    expect(typeof body.inviteToken).toBe("string");
+    expect(getEmployeeById(db, w.id)?.telegramUserId).toBeNull();
+  });
+
   // Тот же guard, что уже стоит у записей и распределения (archivedTargetError):
   // с архивным целевым человеком ничего не делаем, а не отвечаем ему левой
   // причиной. Раньше промоут архивного в админы проходил безусловно — запись

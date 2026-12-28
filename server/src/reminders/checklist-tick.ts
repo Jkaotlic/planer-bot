@@ -146,17 +146,8 @@ export async function runChecklistTick(
     const caption = settings.docName ? `📄 ${settings.docName}` : "📄 Инструкция дежурного";
     /** Шлёт файл, если он есть; `true` — если что-то ушло. */
     const sendDoc = async (): Promise<boolean> => {
-      if (settings.docFileId) {
-        await bot.api.sendDocument(chatId, settings.docFileId, { caption });
-        return true;
-      }
-      if (settings.docPath && existsSync(settings.docPath)) {
-        // С диска — только первый раз. Ответ Telegram содержит идентификатор
-        // файла, и он же становится кэшем: следующая отправка не читает диск и
-        // не гонит мегабайты через канал, который держит и API, и бота.
-        //
-        // Файла может не оказаться на месте — его могли убрать руками; список
-        // дежурному нужен всё равно, поэтому это не ошибка, а пропуск.
+      const sendFromDisk = async (): Promise<boolean> => {
+        if (!settings.docPath || !existsSync(settings.docPath)) return false;
         const posted = await bot.api.sendDocument(chatId, new InputFile(settings.docPath, settings.docName ?? undefined), {
           caption,
         });
@@ -165,8 +156,23 @@ export async function runChecklistTick(
           updateChecklist(db, list.id, { docFileId: fileId });
         }
         return true;
+      };
+      if (settings.docFileId) {
+        try {
+          await bot.api.sendDocument(chatId, settings.docFileId, { caption });
+          return true;
+        } catch (err) {
+          // Если `file_id` протух, но файл лежит на диске — сбрасываем кэш и
+          // повторяем отправку с диска, чтобы дежурный не остался без инструкции.
+          if (isUnreachableChatError(err) || !isPermanentSendFailure(err) || !settings.docPath || !existsSync(settings.docPath)) {
+            throw err;
+          }
+          console.warn(`runChecklistTick: docFileId rejected for checklist ${list.id}, falling back to disk`);
+          updateChecklist(db, list.id, { docFileId: null });
+          return await sendFromDisk();
+        }
       }
-      return false;
+      return await sendFromDisk();
     };
 
     try {

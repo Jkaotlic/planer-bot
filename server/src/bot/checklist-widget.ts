@@ -61,7 +61,11 @@ function snapshot(db: Db, secret: string, scope: ChecklistContext, page: number,
     ...checklistProgress(items, marked),
     page, pages,
     items: items.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE)
-      .map(item => [item.id, label(item.title, 45), marked.includes(item.id)] as const),
+      .map(item => [
+        item.id,
+        item.note ? `${label(item.title, 42)} ⓘ` : label(item.title, 45),
+        marked.includes(item.id),
+      ] as const),
   };
   // Лимит Telegram относится к JSON в байтах, включая кавычки и экранирование.
   const intro = label(list.note ?? "", 160);

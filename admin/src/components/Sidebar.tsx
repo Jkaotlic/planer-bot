@@ -20,7 +20,7 @@ export const NAV_ITEMS: ReadonlyArray<{ key: NavKey; label: string; icon: JSX.El
   { key: "employees", label: "Работники", icon: <PeopleIcon /> },
   { key: "groups", label: "Группы", icon: <GroupsIcon /> },
   { key: "kinds", label: "Виды смен", icon: <KindsIcon /> },
-  { key: "checklist", label: "Чек-лист", icon: <ChecklistIcon /> },
+  { key: "checklist", label: "Чек-листы", icon: <ChecklistIcon /> },
   { key: "weekend", label: "Работа в выходные", icon: <MarketIcon /> },
   { key: "collections", label: "Сборы", icon: <CakeIcon /> },
   { key: "announce", label: "Анонсы", icon: <AnnounceIcon /> },

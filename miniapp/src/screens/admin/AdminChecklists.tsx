@@ -195,7 +195,7 @@ function DaySummary({ day }: { day: ChecklistDay | null }) {
         <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
           {people.map((p) => (
             <div key={`${p.employeeId}:${p.checklistId}`} style={{ display: "flex", alignItems: "baseline", gap: 8, fontSize: "var(--app-text-meta)" }}>
-              <span style={{ flex: 1, minWidth: 0 }}>{p.displayName}</span>
+              <span style={{ flex: 1, minWidth: 0 }}>{p.displayName} · {p.checklistName}</span>
               <span
                 style={{
                   fontSize: "var(--app-text-meta)",
@@ -234,14 +234,21 @@ function ChecklistCard({
   onToggle: () => void;
   run: (action: () => Promise<unknown>) => Promise<boolean>;
 }) {
+  const [nameDraft, setNameDraft] = useState(list.name);
   const [itemDraft, setItemDraft] = useState("");
   const [note, setNote] = useState(list.note ?? "");
   const [docUrl, setDocUrl] = useState(list.docUrl ?? "");
+  useEffect(() => {
+    setNameDraft(list.name);
+    setNote(list.note ?? "");
+    setDocUrl(list.docUrl ?? "");
+  }, [list.id, list.name, list.note, list.docUrl]);
   // Скрытое поле файла нажимается кнопкой набора: кнопка внутри `label` не передаёт
   // ему нажатие, поэтому `label` + `Component="span"` больше не годится.
   const fileInput = useRef<HTMLInputElement>(null);
   const linked = templates.filter((t) => list.templateIds.includes(t.id));
   const dirty = note !== (list.note ?? "") || docUrl !== (list.docUrl ?? "");
+  const nameDirty = nameDraft.trim().length > 0 && nameDraft.trim() !== list.name;
   // Пояснение и ссылка — единственное здесь, что не сохраняется по тапу, и уйти
   // с экрана, потеряв набранный текст, можно было молча.
   const [saved, setSaved] = useState(false);
@@ -251,7 +258,7 @@ function ChecklistCard({
     hasContent: checklistHasContent({ items: list.items, note: list.note, hasDoc: list.hasDoc || Boolean(list.docUrl) }),
     linkedTemplateCount: linked.length,
   });
-  const todayPeople = day?.people.filter((p) => p.checklistId === list.id) ?? [];
+  void day;
 
   return (
     <Card>
@@ -313,28 +320,26 @@ function ChecklistCard({
             })}
           </div>
 
+          <Input
+            header="Название"
+            maxLength={CHECKLIST_NAME_MAX}
+            value={nameDraft}
+            disabled={busy}
+            onChange={(e) => setNameDraft(e.target.value)}
+          />
+          {nameDirty && (
+            <ActionButton
+              compact
+              disabled={busy}
+              onClick={() => void run(() => apiClient.patchChecklist(list.id, { name: nameDraft.trim() }))}
+            >
+              Переименовать
+            </ActionButton>
+          )}
+
           <Hint>
             {CHECKLIST_RULE_TEXT} Виды смен и пункты сохраняются сразу.
           </Hint>
-
-          {/* Сегодняшний расклад рядом с настройкой: «уйдёт ли» проверяют
-              ровно в тот момент, когда виды смен только что переключили. */}
-          <span style={{ fontSize: "var(--app-text-meta)", color: "var(--app-quiet-text)" }}>Сегодня</span>
-          {todayPeople.length === 0 ? (
-            <span style={{ fontSize: "var(--app-text-meta)", color: "var(--app-quiet-text)" }}>Сегодня этот чек-лист никому не положен.</span>
-          ) : (
-            todayPeople.map((p) => (
-              <div key={p.employeeId} style={{ display: "flex", alignItems: "baseline", gap: 8, fontSize: "var(--app-text-meta)" }}>
-                <span style={{ flex: 1, minWidth: 0 }}>{p.displayName}</span>
-                {/* Судьба сообщения рядом с прогрессом: «0 из 5» у того, кому
-                    ничего не ушло, читается как лень человека, а не как
-                    выключенные напоминания. */}
-                <span style={{ fontSize: "var(--app-text-meta)", color: "var(--app-quiet-text)" }}>
-                  {checklistDeliveryLabel(p.delivery, p.start, p.sentAt)} · {p.done} из {p.total}
-                </span>
-              </div>
-            ))
-          )}
 
           <span style={{ fontSize: "var(--app-text-meta)", color: "var(--app-quiet-text)" }}>Пункты</span>
           {list.items.length === 0 ? (
@@ -395,7 +400,7 @@ function ChecklistCard({
             onClick={() => {
               setSaved(false);
               void run(() => apiClient.patchChecklist(list.id, { note: note.trim() || null, docUrl: docUrl.trim() || null }))
-                .then(() => setSaved(true));
+                .then((ok) => ok && setSaved(true));
             }}
           >
             Сохранить инструкцию

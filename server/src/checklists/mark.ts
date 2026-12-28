@@ -1,4 +1,4 @@
-import { checklistsDueToday, isChecklistComplete, prevDate } from "@planer/shared";
+import { checklistsDueToday, isAbsentOn, isChecklistComplete, prevDate } from "@planer/shared";
 import type { Db } from "../db/client";
 import { activeChecklistItems, getChecklistItem, listMarksFor, setMark } from "../repo/checklist";
 import { checklistIdsByTemplate, getChecklist } from "../repo/checklists";
@@ -25,7 +25,9 @@ export function checklistByTemplate(db: Db): Map<number, number[]> {
  * начавшаяся раньше, второй не видна вовсе.
  */
 export function checklistsFor(db: Db, date: string, employeeId: number): number[] {
-  return checklistsDueToday(listShiftsOverlapping(db, date, date), checklistByTemplate(db), date, employeeId);
+  const dayShifts = listShiftsOverlapping(db, date, date);
+  if (isAbsentOn(dayShifts, employeeId, date)) return [];
+  return checklistsDueToday(dayShifts, checklistByTemplate(db), date, employeeId);
 }
 
 /** Оба интерфейса используют одно правило для ночной смены. */

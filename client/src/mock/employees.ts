@@ -1,4 +1,4 @@
-import type { AdminEmployeeDto, CreateEmployeeResponse, EmployeeInviteResponse } from "@planer/shared";
+import type { AdminEmployeeDto, CreateEmployeeResponse, EmployeeInviteResponse, UnlinkEmployeeResponse } from "@planer/shared";
 import { delay } from "./delay";
 
 /**
@@ -161,6 +161,20 @@ export function createEmployeesMock(opts: EmployeesMockOptions) {
       await delay(delayMs);
       const inviteToken = `${id}-${regenerate ? "regen" : "keep"}`.padEnd(12, "0").slice(0, 12);
       return { inviteToken, inviteLink: inviteLinkFor(inviteToken) };
+    },
+
+    async unlinkEmployee(id: number): Promise<UnlinkEmployeeResponse> {
+      await delay(delayMs);
+      const employee = state.employees.find((e) => e.id === id);
+      if (!employee) throw new Error("Работник не найден");
+      if (employee.telegramUserId == null) throw new Error("not_linked");
+      if (employee.isActive && employee.isAdmin) {
+        const linkedAdmins = state.employees.filter((e) => e.isActive && e.isAdmin && e.telegramUserId != null).length;
+        if (linkedAdmins <= 1) throw new Error("last_admin");
+      }
+      employee.telegramUserId = null;
+      const inviteToken = `${id}-unlink`.padEnd(12, "0").slice(0, 12);
+      return { employee: toDto(employee), inviteToken, inviteLink: inviteLinkFor(inviteToken) };
     },
   };
 }

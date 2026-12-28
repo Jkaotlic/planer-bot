@@ -9,6 +9,7 @@ import {
   checklistDelivery,
   checklistHasContent,
   dateStr,
+  isAbsentOn,
 } from "@planer/shared";
 import type { Config } from "../../config";
 import type { Db } from "../../db/client";
@@ -160,6 +161,9 @@ export function createChecklistRoutes(db: Db, config: Config) {
     const list = getChecklist(db, id);
     if (!list) return c.json({ error: "not_found" }, 404);
     setChecklistDocument(db, list, { docFileId: null, docName: null, docPath: null });
+    recordAudit(db, "checklist_doc_changed", c.get("auth").employeeId, {
+      fileName: list.docName, attached: false, checklistName: list.name,
+    });
     return c.json({ checklist: checklistView(db, id) });
   });
 
@@ -182,7 +186,12 @@ export function createChecklistRoutes(db: Db, config: Config) {
     // первого. Погашенные пресеты отсеиваются — id из старой вкладки завёл бы
     // связь на вид смены, которого больше нет.
     const active = new Set(listActiveTemplates(db).map((t) => t.id));
-    setChecklistTemplates(db, id, parsed.data.templateIds.filter((templateId) => active.has(templateId)));
+    const filtered = parsed.data.templateIds.filter((templateId) => active.has(templateId));
+    const list = getChecklist(db, id)!;
+    setChecklistTemplates(db, id, filtered);
+    recordAudit(db, "checklist_changed", c.get("auth").employeeId, {
+      name: list.name, action: "templates_updated", templateIds: filtered,
+    });
     return c.json({ checklist: checklistView(db, id) });
   });
 
@@ -230,10 +239,11 @@ export function createChecklistRoutes(db: Db, config: Config) {
     const marks = listMarksOnDate(db, date);
 
     const seen = new Set<string>();
+    const dayShifts = listShiftsOverlapping(db, date, date);
     // Строка на каждый список, а не на человека: дежурному с 07:00 положены и
     // общая инструкция этажа, и отдельная задача на ту же смену, и «ушло/не
     // ушло» у них своё.
-    const people = listShiftsOverlapping(db, date, date).flatMap((shift) => {
+    const people = dayShifts.flatMap((shift) => {
       const employeeId = shift.employeeId;
       if (employeeId == null || shift.templateId == null) return [];
       return (byTemplate.get(shift.templateId) ?? []).flatMap((checklistId) => {
@@ -244,6 +254,8 @@ export function createChecklistRoutes(db: Db, config: Config) {
       // Многодневная запись — один ряд `shifts` на весь диапазон, и «ушло»
       // спрашивается за КОНКРЕТНЫЙ запрошенный день, а не за весь диапазон разом.
       const sentAt = reminderSentAt(db, shift.id, checklistKind(checklistId, date, employeeId));
+      // Отсутствующий не на этаже: тик ему не шлёт (если не успел до болезни).
+      if (isAbsentOn(dayShifts, employeeId, date) && sentAt == null) return [];
       // Архив может оставить прошлую многодневную смену. Показываем факт
       // доставки, но бот больше не отправляет новые инструкции её владельцу.
       if (owner?.isActive === false && sentAt == null) return [];
@@ -275,7 +287,7 @@ export function createChecklistRoutes(db: Db, config: Config) {
             hasDoc: Boolean(checklistDocumentUrl(list?.docUrl ?? null) || list?.docFileId || list?.docPath),
           }),
           alreadySent: sentAt != null,
-          hasTelegram: owner?.telegramUserId != null,
+          hasTelegram: owner?.telegramUserId != null && owner?.botBlockedAt == null,
         }),
       }];
       });
@@ -297,15 +309,17 @@ export function createChecklistRoutes(db: Db, config: Config) {
 
     const checklists = checklistsFor(db, date, employeeId).flatMap((id) => {
       const list = getChecklist(db, id);
+      if (!list) return [];
       const items = activeChecklistItems(db, id);
-      // Пустой чек-лист не показывается вовсе: заголовок над пустотой читается
-      // как «пункты не загрузились», а проходить действительно нечего.
-      if (!list || items.length === 0) return [];
+      const docUrl = checklistDocumentUrl(list.docUrl);
+      const hasDoc = Boolean(docUrl || list.docFileId || list.docPath);
+      // Отдаём любой чек-лист с содержимым — в том числе инструкцию без пунктов.
+      if (!checklistHasContent({ items, note: list.note, hasDoc })) return [];
       return [{
         id: list.id,
         name: list.name,
         note: list.note,
-        docUrl: checklistDocumentUrl(list.docUrl),
+        docUrl,
         // Имя файла, а не сам файл: документ приходит в чат от бота, и экран
         // должен сказать, где его искать, а не притворяться, что покажет сам.
         docName: list.docName,

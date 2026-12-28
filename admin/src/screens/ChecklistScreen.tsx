@@ -192,7 +192,7 @@ function DaySummary({ day }: { day: ChecklistDay | null }) {
               <span className={`status-chip${person.delivery === "sent" ? " status-chip-done" : ""}${person.delivery === "no-telegram" || person.delivery === "nothing-to-send" ? " status-chip-alert" : ""}`}>
                 {checklistDeliveryLabel(person.delivery, person.start, person.sentAt)}
               </span>
-              <span className={`status-chip${person.done >= person.total ? " status-chip-done" : ""}`}>
+              <span className={`status-chip${person.total > 0 && person.done >= person.total ? " status-chip-done" : ""}`}>
                 {person.done} из {person.total}
               </span>
             </div>
@@ -218,7 +218,12 @@ function ChecklistCard({
   onToggle: () => void;
   run: (action: () => Promise<unknown>) => Promise<boolean>;
 }) {
+  const [nameDraft, setNameDraft] = useState(list.name);
   const [itemDraft, setItemDraft] = useState("");
+  useEffect(() => {
+    setNameDraft(list.name);
+  }, [list.id, list.name]);
+  const nameDirty = nameDraft.trim().length > 0 && nameDraft.trim() !== list.name;
   const linked = templates.filter((t) => list.templateIds.includes(t.id));
   // «Уходит или нет» — тем же правилом, которым живёт рассылка. Ссылка на
   // документ считается содержимым наравне с файлом: бот вешает её кнопкой.
@@ -244,6 +249,26 @@ function ChecklistCard({
 
       {open && (
         <div className="kind-people">
+          <div className="field-row" style={{ marginBottom: 8 }}>
+            <input
+              type="text"
+              aria-label="Название чек-листа"
+              maxLength={CHECKLIST_NAME_MAX}
+              value={nameDraft}
+              disabled={busy}
+              onChange={(e) => setNameDraft(e.target.value)}
+            />
+            {nameDirty && (
+              <button
+                type="button"
+                className="btn btn-secondary"
+                disabled={busy}
+                onClick={() => void run(() => apiClient.patchChecklist(list.id, { name: nameDraft.trim() }))}
+              >
+                Переименовать
+              </button>
+            )}
+          </div>
           {/* «Кому положен» — первым: это и есть тот самый «скоп смен», ради
               которого списков стало несколько. */}
           <span className="field-label">Кому положен</span>
@@ -374,6 +399,10 @@ function InstructionEditor({
 }) {
   const [note, setNote] = useState(list.note ?? "");
   const [docUrl, setDocUrl] = useState(list.docUrl ?? "");
+  useEffect(() => {
+    setNote(list.note ?? "");
+    setDocUrl(list.docUrl ?? "");
+  }, [list.id, list.note, list.docUrl]);
   const dirty = note !== (list.note ?? "") || docUrl !== (list.docUrl ?? "");
   // Пояснение и ссылка — единственное здесь, что не сохраняется по клику, и уйти
   // с экрана, потеряв набранный текст, можно было молча.

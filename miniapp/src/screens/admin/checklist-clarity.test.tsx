@@ -184,22 +184,19 @@ describe("«Чек-листы» в мини-аппе: кому уйдёт сег
     expect(el.textContent).toContain("не уйдёт: нет Telegram");
   });
 
-  // У человека в день бывает два чек-листа; чужие строки в карточке отвечали бы
-  // не на тот вопрос, который здесь задают.
-  it("в карточке — только те, кто проходит ЭТОТ список", async () => {
+  it("верхняя сводка показывает название чек-листа и не дублируется в раскрытой карточке", async () => {
     const el = await mount(checklist({}), {
       date: "2026-08-24",
       people: [
-        person({ employeeId: 3, displayName: "Марк" }),
+        person({ employeeId: 3, displayName: "Марк", checklistName: "Обход 47-го" }),
         person({ employeeId: 4, displayName: "Аня", checklistId: 99, checklistName: "Чужой" }),
       ],
     });
     await openCard(el);
-    // Верхняя сводка показывает весь день — фильтр живёт в карточке, и спрашивать
-    // о нём надо у неё.
+    expect(el.textContent).toContain("Марк · Обход 47-го");
+    expect(el.textContent).toContain("Аня · Чужой");
     const card = (el.querySelector("button[aria-expanded]") as HTMLElement).parentElement!;
-    expect(card.textContent).toContain("Марк");
-    expect(card.textContent).not.toContain("Аня");
+    expect(card.textContent).not.toContain("Сегодня");
   });
 
   // Сводка — не главное на экране: её отказ не должен выглядеть поломкой

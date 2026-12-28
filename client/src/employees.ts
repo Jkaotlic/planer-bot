@@ -3,6 +3,7 @@ import type {
   AdminEmployeesResponse,
   CreateEmployeeResponse,
   EmployeeInviteResponse,
+  UnlinkEmployeeResponse,
 } from "@planer/shared";
 import type { Transport } from "./core";
 
@@ -81,6 +82,10 @@ export function createEmployeesApi(transport: Transport) {
       return transport.post(`/api/admin/employees/${id}/invite`, {
         regenerate,
       }) as Promise<EmployeeInviteResponse>;
+    },
+
+    unlinkEmployee(id: number): Promise<UnlinkEmployeeResponse> {
+      return transport.post(`/api/admin/employees/${id}/unlink`, {}) as Promise<UnlinkEmployeeResponse>;
     },
   };
 }

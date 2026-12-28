@@ -9,6 +9,7 @@ import {
   type CreateEmployeeResponse,
   type EmployeeInviteResponse,
   type EmployeesResponse,
+  type UnlinkEmployeeResponse,
   PREFERRED_NAME_MAX,
   EMPLOYEE_NAME_MAX,
   tooLongText,
@@ -49,6 +50,7 @@ import {
   setEmployeeRestrictions,
   setInviteToken,
   setPreferredName,
+  unlinkTelegramAccount,
 } from "../../repo/employees";
 import { cancelSwapsForEmployeeTx, pendingSwapsForEmployee } from "../../swap/swap-lock";
 import { buildExclusionNotices } from "../../swap/swap-lock-notice";
@@ -117,14 +119,15 @@ export function createEmployeesRoutes(deps: { db: Db; config: Config; bot?: Bot 
 
   routes.post("/api/admin/employees", requireAdmin(db, config.jwtSecret), async (c) => {
     const body = await jsonBody(c);
-    if (typeof body.displayName !== "string" || body.displayName.trim().length === 0) {
+    const trimmedName = typeof body.displayName === "string" ? body.displayName.trim() : "";
+    if (!trimmedName) {
       return c.json({ error: "displayName is required" }, 400);
     }
-    if (body.displayName.length > EMPLOYEE_NAME_MAX) return c.json({ error: tooLongText("Имя", EMPLOYEE_NAME_MAX) }, 400);
-    const clash = findActiveByDisplayName(db, body.displayName);
+    if (trimmedName.length > EMPLOYEE_NAME_MAX) return c.json({ error: tooLongText("Имя", EMPLOYEE_NAME_MAX) }, 400);
+    const clash = findActiveByDisplayName(db, trimmedName);
     if (clash) return c.json({ error: nameTakenError(clash.displayName) }, 409);
     const inviteToken = randomBytes(16).toString("hex");
-    const employee = createEmployee(db, { displayName: body.displayName, inviteToken });
+    const employee = createEmployee(db, { displayName: trimmedName, inviteToken });
     recordAudit(db, "employee_created", c.get("auth").employeeId, {
       employeeId: employee.id, displayName: employee.displayName,
     });
@@ -230,34 +233,44 @@ export function createEmployeesRoutes(deps: { db: Db; config: Config; bot?: Bot 
       // в базе сейчас, а то, что там окажется: поле, которого не было в теле,
       // остаётся прежним.
       const willBeObserver = hasObserver ? (body.isObserver as boolean) : beforeObserver;
+      const willExcludeFromAssignment = hasExcludedAssignment
+        ? (body.excludedFromAssignment as boolean)
+        : beforeRestrictions.excludedFromAssignment;
+      const losesAssignmentAccess =
+        (willBeObserver && !beforeObserver) ||
+        (willExcludeFromAssignment && !beforeRestrictions.excludedFromAssignment);
       const willExcludeFromSwapsFlag = hasExcludedSwaps ? (body.excludedFromSwaps as boolean) : beforeRestrictions.excludedFromSwaps;
       const couldSwapAfter = canSwap({ isObserver: willBeObserver, excludedFromSwaps: willExcludeFromSwapsFlag });
-      // Гасим ровно на переходе «мог → не может», а не на каждом PATCH,
-      // держащем `isObserver: true` (или `excludedFromSwaps: true`) —
-      // повторное сохранение карточки уже-наблюдателя иначе слало бы письмо
-      // про уже отменённые заявки. Тот же узор, что раньше был у
-      // `willExcludeFromSwaps` для одной только причины.
       const losesSwapAccess = couldSwapBefore && !couldSwapAfter;
-      // Письмо — по любому изменению доступа, в обе стороны (симметрично
-      // тому, как галочка сама уже вела себя): «мог → не мог» и «не мог →
-      // мог» одинаково стоят сообщения, отмена заявок — только у первого.
       const swapAccessChanged = couldSwapBefore !== couldSwapAfter;
 
-      // Read the payloads for cancellation BEFORE the write — same reasoning
-      // as `setSwapLock`: `swapAuditPayload` resolves names and shift lines,
-      // and those have to describe the trade as it stood.
       const { pending, payloads: cancelledPayloads } = losesSwapAccess
         ? pendingSwapsForEmployee(db, id)
         : { pending: [], payloads: [] };
 
-      // The flag(s), the role and the cancellations are one fact — half of it
-      // landing is worse than neither (an admin would see the flag set while
-      // the buttons still worked). Same shape as `setSwapLock`.
+      let cancelledHandovers: CancelledHandover[] = [];
+      let unassignedWeekend = 0;
       db.transaction((tx) => {
         if (hasExcludedAssignment || hasExcludedSwaps) employee = setEmployeeRestrictions(tx, id, restrictionsPatch) ?? employee;
         if (losesSwapAccess) cancelSwapsForEmployeeTx(tx, pending);
         if (hasObserver) employee = setEmployeeObserver(tx, id, body.isObserver as boolean) ?? employee;
+        if (willBeObserver && !beforeObserver) {
+          cancelledHandovers = cancelLiveHandoversOfEmployeeDb(tx, id);
+        }
+        if (losesAssignmentAccess) {
+          const today = teamNow(config.teamTz).date;
+          for (const assignment of listAssignmentsForEmployee(tx, id)) {
+            if (assignment.status !== "offered") continue;
+            const res = unassign(tx, assignment.id);
+            if (res.ok) unassignedWeekend += 1;
+          }
+          removeAllInterestOf(tx, id, today);
+        }
       });
+      if (cancelledHandovers.length > 0) {
+        await notifyCancelledHandovers(sickApprovalDeps(bot ?? null, db, config), cancelledHandovers, { byAdmin: true });
+      }
+      void unassignedWeekend;
 
       const afterRestrictions = { excludedFromAssignment: employee.excludedFromAssignment, excludedFromSwaps: employee.excludedFromSwaps };
       const swapsChanged = beforeRestrictions.excludedFromSwaps !== afterRestrictions.excludedFromSwaps;
@@ -510,7 +523,10 @@ export function createEmployeesRoutes(deps: { db: Db; config: Config; bot?: Bot 
     if (!target.isActive) {
       return c.json({ error: `«${target.displayName}» в архиве — восстановите его, прежде чем менять права` }, 400);
     }
-    if (!body.isAdmin && target.isAdmin && countActiveAdmins(db) <= 1) {
+    if (body.isAdmin && target.telegramUserId == null) {
+      return c.json({ error: `Сначала «${target.displayName}» должен привязать Telegram по ссылке-приглашению` }, 400);
+    }
+    if (!body.isAdmin && target.isAdmin && target.telegramUserId != null && countActiveAdmins(db) <= 1) {
       return c.json({ error: "last_admin" }, 400);
     }
     const employee = setEmployeeAdmin(db, id, body.isAdmin);
@@ -557,6 +573,30 @@ export function createEmployeesRoutes(deps: { db: Db; config: Config; bot?: Bot 
       employeeId: id, displayName: emp.displayName, regenerated: body.regenerate === true,
     });
     return c.json({ inviteToken, inviteLink } satisfies EmployeeInviteResponse);
+  });
+
+  // Отвязать Telegram (человек сменил аккаунт или ушёл с чужим телефоном):
+  // сбрасываем привязку и сразу выдаём свежую ссылку-приглашение.
+  routes.post("/api/admin/employees/:id/unlink", requireAdmin(db, config.jwtSecret), async (c) => {
+    const id = Number(c.req.param("id"));
+    const target = getEmployeeById(db, id);
+    if (!target) return c.json({ error: "not_found" }, 404);
+    if (target.telegramUserId == null) return c.json({ error: "not_linked" }, 400);
+    if (target.isActive && target.isAdmin && countActiveAdmins(db) <= 1) {
+      return c.json({ error: "last_admin" }, 400);
+    }
+    const prevTg = target.telegramUserId;
+    const inviteToken = randomBytes(16).toString("hex");
+    const updated = unlinkTelegramAccount(db, id, inviteToken);
+    if (!updated) return c.json({ error: "not_found" }, 404);
+    recordAudit(db, "employee_unlinked", c.get("auth").employeeId, {
+      employeeId: id, displayName: updated.displayName,
+    });
+    if (bot && target.isAdmin) {
+      await refreshAdminCommands(bot, prevTg, false);
+    }
+    const inviteLink = config.botUsername ? `https://t.me/${config.botUsername}?start=${inviteToken}` : null;
+    return c.json({ employee: toAdminEmployee(updated), inviteToken, inviteLink } satisfies UnlinkEmployeeResponse);
   });
 
   return routes;

@@ -705,6 +705,7 @@ export interface ApiClient {
   reorderEmployee(id: number, position: number): Promise<Employee[]>;
   /** (Re)issue the invite link for a worker who hasn't linked Telegram yet. */
   getEmployeeInvite(id: number, regenerate?: boolean): Promise<{ inviteToken: string; inviteLink: string | null }>;
+  unlinkEmployee(id: number): Promise<{ employee: Employee; inviteToken: string; inviteLink: string | null }>;
   getWeekendSlots(): Promise<AdminSlotView[]>;
   /** The slot, plus how many of the team the «нужен человек» broadcast reached —
    *  only people who linked Telegram can be told at all. */
@@ -1178,6 +1179,7 @@ export const realClient: ApiClient = {
   setEmployeeRestrictions: (id, patch) => employeesApi.setEmployeeRestrictions(id, patch),
   setEmployeeObserver: (id, isObserver) => employeesApi.setEmployeeObserver(id, isObserver),
   getEmployeeInvite: (id, regenerate) => employeesApi.getEmployeeInvite(id, regenerate),
+  unlinkEmployee: (id) => employeesApi.unlinkEmployee(id),
 
   async getWeekendSlots() {
     const { slots } = await authorizedGet<{ slots: AdminSlotView[] }>("/api/admin/weekend/slots");
@@ -1556,6 +1558,7 @@ const createDevClient = (): ApiClient => ({
   setEmployeeObserver: (id, isObserver) => employeesMock.setEmployeeObserver(id, isObserver),
   reorderEmployee: (id, position) => employeesMock.reorderEmployee(id, position),
   getEmployeeInvite: (id, regenerate) => employeesMock.getEmployeeInvite(id, regenerate),
+  unlinkEmployee: (id) => employeesMock.unlinkEmployee(id),
   getWeekendSlots: () => mockGetWeekendSlots(),
   postSlot: (input) => mockPostSlot(input),
   assignSlot: async (slotId, employeeId) => {

@@ -923,6 +923,7 @@ export interface ApiClient {
   reorderEmployee(id: number, position: number): Promise<Employee[]>;
   /** (Re)issue the invite link for a worker who hasn't linked Telegram yet. */
   getEmployeeInvite(id: number, regenerate?: boolean): Promise<{ inviteToken: string; inviteLink: string | null }>;
+  unlinkEmployee(id: number): Promise<{ employee: Employee; inviteToken: string; inviteLink: string | null }>;
   getTemplates(): Promise<Template[]>;
   createEntry(input: NewEntryInput): Promise<{ entry: Shift; notified: NotifyReach }>;
   createEntryRange(input: NewEntryRangeInput): Promise<EntryRangeResult>;

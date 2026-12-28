@@ -1,7 +1,7 @@
 import { ConfirmButton } from "../components/ConfirmButton";
 import { useEffect, useId, useState } from "react";
 import { useTeamTz } from "../lib/team-today";
-import { EMPLOYEE_NAME_MAX, PREFERRED_NAME_MAX, cannotHearBot, filterPeople, formatBlockedSince, MONTH_NAMES, parseBirthDate, restrictionsSummary, toBirthDate } from "@planer/shared";
+import { EMPLOYEE_NAME_MAX, PREFERRED_NAME_MAX, cannotHearBot, employeeRefusalText, filterPeople, formatBlockedSince, MONTH_NAMES, parseBirthDate, restrictionsSummary, toBirthDate } from "@planer/shared";
 import { apiClient, type CreateEmployeeResult, type Employee } from "../api/client";
 import { useCategoryPalette } from "../categories";
 import { CollapsibleArchive } from "../components/CollapsibleArchive";
@@ -31,20 +31,7 @@ export interface EmployeesScreenProps {
  *
  * MIRRORS `refusalText` в мини-аппе (AdminEmployeesScreen).
  */
-export function refusalText(message: string): string {
-  switch (message) {
-    case "last_admin":
-      return "Это последний админ — сначала назначь админом кого-то ещё.";
-    case "archived":
-      return "Работник в архиве — сначала верни его из архива.";
-    case "already_linked":
-      return "Телеграм уже привязан — ссылка больше не нужна.";
-    case "not_found":
-      return "Такой записи больше нет — обнови экран.";
-    default:
-      return message;
-  }
-}
+export const refusalText = employeeRefusalText;
 
 /**
  * "Работники" screen: active/archived worker lists with archive/restore
@@ -145,6 +132,21 @@ export function EmployeesScreen({ employees, onChanged, onRestrictionsSaved, onO
     }
   }
 
+  async function unlinkEmployee(employee: Employee) {
+    setBusyId(employee.id);
+    setRowError(null);
+    try {
+      const result = await apiClient.unlinkEmployee(employee.id);
+      setInvite({ employee: result.employee, inviteToken: result.inviteToken, inviteLink: result.inviteLink });
+      await onChanged();
+    } catch (err) {
+      if (routeAuthError(err, onAuthRequired)) return;
+      setRowError({ employeeId: employee.id, message: err instanceof Error ? refusalText(err.message) : "Не удалось отвязать Telegram" });
+    } finally {
+      setBusyId(null);
+    }
+  }
+
   return (
     <div className="employees-screen">
       <div className="employees-header">
@@ -193,6 +195,7 @@ export function EmployeesScreen({ employees, onChanged, onRestrictionsSaved, onO
         onReorder={(id, position) => withBusy(id, () => apiClient.reorderEmployee(id, position).then(() => {}))}
         onBirthDate={(id, birthDate) => withBusy(id, () => apiClient.setBirthDate(id, birthDate))}
         onShowInvite={(employee) => void showInvite(employee)}
+        onUnlink={(employee) => void unlinkEmployee(employee)}
         onSetRestrictions={setRestriction}
         onSetObserver={(id, isObserver) => void setObserver(id, isObserver)}
       />
@@ -269,6 +272,7 @@ interface EmployeesSectionProps {
   onPreferredName?: (id: number, preferredName: string | null) => void;
   /** When provided, an unlinked worker's row can re-show its invite link. */
   onShowInvite?: (employee: Employee) => void;
+  onUnlink?: (employee: Employee) => void;
   /** When provided (active section), each row can be moved to a position in the list. */
   onReorder?: (id: number, position: number) => void;
   /** When provided, each row can set or clear the worker's birthday. */
@@ -280,7 +284,7 @@ interface EmployeesSectionProps {
   onSetObserver: (id: number, isObserver: boolean) => void;
 }
 
-function EmployeesSection({ title, employees, fullOrder, emptyLabel, noMatchLabel, actionLabel, confirmQuestionFor, busyId, rowError, onAction, onToggleAdmin, onRename, onPreferredName, onShowInvite, onReorder, onBirthDate, onSetRestrictions, onSetObserver }: EmployeesSectionProps) {
+function EmployeesSection({ title, employees, fullOrder, emptyLabel, noMatchLabel, actionLabel, confirmQuestionFor, busyId, rowError, onAction, onToggleAdmin, onRename, onPreferredName, onShowInvite, onUnlink, onReorder, onBirthDate, onSetRestrictions, onSetObserver }: EmployeesSectionProps) {
   return (
     <section className="employees-section">
       <h3 className="employees-section-title">{title}</h3>
@@ -311,6 +315,7 @@ function EmployeesSection({ title, employees, fullOrder, emptyLabel, noMatchLabe
               onRename={onRename ? (name) => onRename(employee.id, name) : undefined}
               onPreferredName={onPreferredName ? (preferredName) => onPreferredName(employee.id, preferredName) : undefined}
               onShowInvite={onShowInvite ? () => onShowInvite(employee) : undefined}
+              onUnlink={onUnlink ? () => onUnlink(employee) : undefined}
               onSetRestrictions={(patch) => onSetRestrictions(employee.id, patch)}
               onSetObserver={(isObserver) => onSetObserver(employee.id, isObserver)}
             />
@@ -333,6 +338,7 @@ function EmployeeRow({
   onRename,
   onPreferredName,
   onShowInvite,
+  onUnlink,
   onReorder,
   onBirthDate,
   onSetRestrictions,
@@ -352,6 +358,7 @@ function EmployeeRow({
   /** `null` — обращение стёрто, бот вернётся к имени по умолчанию. */
   onPreferredName?: (preferredName: string | null) => void;
   onShowInvite?: () => void;
+  onUnlink?: () => void;
   onReorder?: (position: number) => void;
   onBirthDate?: (birthDate: string | null) => void;
   onSetRestrictions: (patch: { excludedFromAssignment?: boolean; excludedFromSwaps?: boolean }) => void;
@@ -491,6 +498,16 @@ function EmployeeRow({
               <button type="button" className="btn btn-secondary" onClick={onShowInvite} disabled={busy} title="Показать ссылку-приглашение">
                 🔗 Ссылка
               </button>
+            )}
+            {onUnlink && linked && (
+              <ConfirmButton
+                label="Отвязать TG"
+                question={`Отвязать Telegram у ${employee.displayName}? Старая привязка сбросится, появится новая ссылка-приглашение.`}
+                confirmLabel="Да, отвязать"
+                className="btn btn-secondary"
+                disabled={busy}
+                onConfirm={onUnlink}
+              />
             )}
             {onToggleAdmin && employee.telegramUserId != null && (
               <button type="button" className="btn btn-secondary" onClick={onToggleAdmin} disabled={busy}>

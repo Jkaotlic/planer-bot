@@ -500,6 +500,7 @@ export function createBot(deps: BotDeps): Bot {
       }
       const linked = linkTelegramAccount(db, token, from.id, from.username, from.first_name);
       if (linked) {
+        if (linked.isAdmin) await refreshAdminCommands(bot, from.id, true);
         // Greet by their own name, but still name the roster row they just claimed:
         // an invite link can only be used once, so «я — не этот человек» has to be
         // catchable here. Skipped when the two names are the same word anyway.
@@ -514,14 +515,21 @@ export function createBot(deps: BotDeps): Bot {
 
     const existing = getByTelegramId(db, from.id);
     if (existing) {
-      // Archived and not on the allowlist: POST /api/auth would 403 them the
-      // moment they opened the mini app, so the cheerful "открой мини-апп"
-      // greeting is a promise this account can't keep. Say so honestly instead.
-      // An allowlisted person is the one documented exception — /api/auth
-      // restores them on sight (see its comment), so the normal greeting
-      // below is still true for them and they must not be told they're locked out.
-      if (!existing.isActive && !config.adminTelegramIds.includes(from.id)) {
-        await replyWithMenu(ctx, "Ты в архиве — доступ в мини-апп закрыт. Если это ошибка, напиши админу.");
+      if (!existing.isActive) {
+        if (!config.adminTelegramIds.includes(from.id)) {
+          await replyWithMenu(ctx, "Ты в архиве — доступ в мини-апп закрыт. Если это ошибка, напиши админу.");
+          return;
+        }
+        // Allowlist-админ восстанавливается при `/start`, как в `/admin` и `/api/auth`.
+        let restored = restoreEmployee(db, existing.id) ?? existing;
+        if (!restored.isAdmin) restored = setEmployeeAdmin(db, restored.id, true) ?? restored;
+        recordAudit(db, "employee_restored", restored.id, {
+          employeeId: restored.id,
+          displayName: restored.displayName,
+          via: "allowlist_reauth",
+        });
+        await refreshAdminCommands(bot, from.id, true);
+        await replyWithMenu(ctx, `С возвращением, ${addressOf({ ...restored, tgFirstName: from.first_name })}! 👋 Открой мини-апп, чтобы посмотреть смены.`);
         return;
       }
       // Keep the greeting name current — people rename themselves in Telegram.
@@ -951,7 +959,8 @@ export function createBot(deps: BotDeps): Bot {
 
     const res = submitBugReport(db, who.me.id, text, new Date());
     if (!res.ok) {
-      await ctx.reply(res.reason);
+      clearBugPending(db, who.me.id);
+      await replyWithMenu(ctx, res.reason);
       return true;
     }
     // Аудит уже записал `submitBugReport` — второй записи здесь не нужно,
@@ -1393,7 +1402,17 @@ export function createBot(deps: BotDeps): Bot {
     const pending = who.ok && actsAsAdmin(who.me, ctx.from!.id) ? docPendingFor(db, who.me.id, new Date()) : null;
     if (pending == null) {
       // Скриншот, отправленный «файлом» (без сжатия), — та же жалоба.
-      if (ctx.msg.document.mime_type?.startsWith("image/")) await captureBugPhoto(ctx);
+      if (ctx.msg.document.mime_type?.startsWith("image/")) {
+        await captureBugPhoto(ctx);
+        return;
+      }
+      if (who.ok) {
+        await ctx.reply(
+          actsAsAdmin(who.me, ctx.from!.id)
+            ? "Файл получил, но не знаю, к какому чек-листу его приложить. Сначала отправь /instruction."
+            : "Файлы бот принимает только от админа для инструкций к чек-листам.",
+        );
+      }
       return;
     }
     if (!who.ok) return;
@@ -1437,6 +1456,19 @@ export function createBot(deps: BotDeps): Bot {
   bot.on("message:text", async (ctx) => {
     if (ctx.chat.type !== "private") return;
     const text = ctx.msg.text;
+    const isMenuButton =
+      text === BTN_WEEK ||
+      text === BTN_MY_SHIFTS ||
+      text === BTN_MY_WEEK ||
+      text === BTN_SERVICES ||
+      text === LEGACY_BTN_FOOD ||
+      text === BTN_REMINDERS ||
+      text === BTN_ADMIN ||
+      text === BTN_BUG;
+    if (isMenuButton && ctx.from) {
+      const who = acting(ctx.from.id);
+      if (who.ok) clearBugPending(db, who.me.id);
+    }
     if (text === BTN_WEEK) await sendWeek(ctx);
     else if (text === BTN_MY_SHIFTS) await sendMiniApp(ctx);
     else if (text === BTN_MY_WEEK) await myWeek.send(ctx);
@@ -1608,6 +1640,7 @@ export function createBot(deps: BotDeps): Bot {
     }
     const me = who.me;
     setRemindersEnabled(db, me.id, enabled);
+    recordAudit(db, "settings_changed", me.id, { employeeId: me.id, displayName: me.displayName, remindersEnabled: enabled });
     await safeAnswer(ctx, { text: enabled ? "Включил 🔔" : "Больше не буду 🔕" }, "reminders answer");
     if (!enabled) {
       // Essential: tell them where to turn these back on again. Sent before the
@@ -1663,6 +1696,7 @@ export function createBot(deps: BotDeps): Bot {
       return;
     }
     setNoticeMuted(db, who.me.id, kind, true);
+    recordAudit(db, "notice_prefs_changed", who.me.id, { kind, title: ADMIN_NOTICE_LABELS[kind].title, enabled: false });
     await safeAnswer(ctx, { text: "Больше не буду 🔕" }, "notice mute answer");
     // Существенное — до косметики: человек должен знать, где вернуть обратно.
     await ctx.reply(

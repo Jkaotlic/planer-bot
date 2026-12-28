@@ -34,7 +34,7 @@ export const AUDIT_TYPES = [
   "handover_taken", "handover_escalated", "handover_cancelled", "handover_unassigned",
   "distribution_applied", "entries_range_created", "entries_range_rewritten", "roster_import",
   "employee_created", "employee_updated", "employee_reordered",
-  "employee_archived", "employee_restored", "employee_admin_changed",
+  "employee_archived", "employee_restored", "employee_admin_changed", "employee_unlinked",
   "employee_restrictions_changed", "employee_observer_changed",
   "employee_invite_issued", "settings_changed", "notice_prefs_changed",
   "template_roles_changed", "template_rotation_changed", "template_checklist_changed",
@@ -355,6 +355,7 @@ const DESCRIBERS: Record<AuditType, Describer> = {
 
   employee_created: (p) => ({ icon: "👤", title: "Добавлен работник", lines: [personLabel(p, "displayName")] }),
   employee_archived: (p) => ({ icon: "📦", title: "Работник архивирован", lines: [personLabel(p, "displayName")] }),
+  employee_unlinked: (p) => ({ icon: "🔌", title: "Отвязан Telegram", lines: [personLabel(p, "displayName")] }),
   employee_restored: (p) => ({
     icon: "📦",
     title: "Работник восстановлен",

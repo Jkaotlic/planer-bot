@@ -87,7 +87,7 @@ function ChecklistSection({
   const state = list;
 
   return (
-    <Group header={list.name} footer={done === total ? "Всё сделано — спасибо." : `Сделано ${done} из ${total}.`}>
+    <Group header={list.name} footer={total === 0 ? undefined : done === total ? "Всё сделано — спасибо." : `Сделано ${done} из ${total}.`}>
       <Card flush>
         {/* Инструкция стоит НАД пунктами: её читают до обхода, а не после.
             Все три способа рядом, потому что закрывают разные случаи — короткий

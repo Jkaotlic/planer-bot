@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { EMPLOYEE_NAME_MAX, PREFERRED_NAME_MAX, filterPeople, formatBlockedSince, MONTH_NAMES, parseBirthDate, restrictionsSummary, toBirthDate } from "@planer/shared";
+import { EMPLOYEE_NAME_MAX, PREFERRED_NAME_MAX, cannotHearBot, employeeRefusalText, filterPeople, formatBlockedSince, MONTH_NAMES, parseBirthDate, restrictionsSummary, toBirthDate } from "@planer/shared";
 import { ConfirmButton } from "../../components/ConfirmButton";
 import { Avatar, Input, Placeholder, Spinner } from "@telegram-apps/telegram-ui";
 import { apiClient, type CreateEmployeeResult, type Employee } from "../../api/client";
@@ -19,20 +19,7 @@ import { ActionButton, Card, CheckRow, Group, Hint, SelectField, StatusPill } fr
  * должен человек. Всё, что сервер уже написал по-русски (сторож тёзок, проверки
  * полей), проходит насквозь.
  */
-export function refusalText(message: string): string {
-  switch (message) {
-    case "last_admin":
-      return "Это последний админ — сначала назначь админом кого-то ещё.";
-    case "archived":
-      return "Работник в архиве — сначала верни его из архива.";
-    case "already_linked":
-      return "Телеграм уже привязан — ссылка больше не нужна.";
-    case "not_found":
-      return "Такой записи больше нет — обнови экран.";
-    default:
-      return message;
-  }
-}
+export const refusalText = employeeRefusalText;
 
 /**
  * "Работники" (admin): active/archived rosters with archive/restore, plus an
@@ -76,6 +63,7 @@ export function AdminEmployeesScreen({ teamTz }: { teamTz?: string }) {
    */
   const [restrictionErrors, setRestrictionErrors] = useState<ReadonlyMap<number, string>>(new Map());
   const [query, setQuery] = useState("");
+  const [onlyCannotHear, setOnlyCannotHear] = useState(false);
 
   async function reload() {
     setEmployees(await apiClient.getAdminEmployees());
@@ -183,15 +171,29 @@ export function AdminEmployeesScreen({ teamTz }: { teamTz?: string }) {
 
   /** From a row's «🔗 Ссылка»: the answer goes back into that row. Tapping it again
    *  folds it away, so the button is never a no-op in either direction. */
-  async function showRowInvite(employee: Employee) {
-    if (rowInvite?.employeeId === employee.id) { setRowInvite(null); return; }
+  async function showRowInvite(employee: Employee, regenerate = false) {
+    if (!regenerate && rowInvite?.employeeId === employee.id) { setRowInvite(null); return; }
     setRowError(null);
     setBusyId(employee.id);
     try {
-      const info = await apiClient.getEmployeeInvite(employee.id, false);
+      const info = await apiClient.getEmployeeInvite(employee.id, regenerate);
       setRowInvite({ employeeId: employee.id, inviteToken: info.inviteToken, inviteLink: info.inviteLink });
     } catch (err) {
       setRowError({ employeeId: employee.id, message: err instanceof Error ? refusalText(err.message) : "Не удалось получить ссылку" });
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  async function unlinkEmployee(employee: Employee) {
+    setRowError(null);
+    setBusyId(employee.id);
+    try {
+      const result = await apiClient.unlinkEmployee(employee.id);
+      setRowInvite({ employeeId: employee.id, inviteToken: result.inviteToken, inviteLink: result.inviteLink });
+      await reload();
+    } catch (err) {
+      setRowError({ employeeId: employee.id, message: err instanceof Error ? refusalText(err.message) : "Не удалось отвязать Telegram" });
     } finally {
       setBusyId(null);
     }
@@ -210,7 +212,10 @@ export function AdminEmployeesScreen({ teamTz }: { teamTz?: string }) {
 
   const active = employees.filter((e) => e.isActive);
   const archived = employees.filter((e) => !e.isActive);
-  const visibleActive = filterPeople(active, query);
+  const cannotHearCount = active.filter(cannotHearBot).length;
+  const cannotHearOn = onlyCannotHear && cannotHearCount > 0;
+  const searched = filterPeople(active, query);
+  const visibleActive = cannotHearOn ? searched.filter(cannotHearBot) : searched;
 
   return (
     <>
@@ -233,6 +238,19 @@ export function AdminEmployeesScreen({ teamTz }: { teamTz?: string }) {
           остаётся, стоило разделить один и тот же десяток людей на активных
           и архив. Фильтрует и активных, и (см. ниже) раскрытый архив. */}
       <PersonSearch card value={query} onChange={setQuery} count={employees.length} disabled={busyId !== null} />
+
+      {cannotHearCount > 0 && (
+        <Card>
+          <ActionButton
+            compact
+            kind={cannotHearOn ? "primary" : "secondary"}
+            aria-pressed={cannotHearOn}
+            onClick={() => setOnlyCannotHear(!cannotHearOn)}
+          >
+            Не слышат бота: {cannotHearCount}
+          </ActionButton>
+        </Card>
+      )}
 
       <Group header={`Активные · ${active.length}`}>
         {visibleActive.length === 0 ? (
@@ -260,7 +278,8 @@ export function AdminEmployeesScreen({ teamTz }: { teamTz?: string }) {
               onToggleAdmin={() => withBusy(e.id, () => apiClient.setEmployeeAdmin(e.id, !e.isAdmin))}
               onRename={(name) => withBusy(e.id, () => apiClient.renameEmployee(e.id, name))}
               onPreferredName={(preferredName) => withBusy(e.id, () => apiClient.setEmployeePreferredName(e.id, preferredName))}
-              onShowInvite={() => void showRowInvite(e)}
+              onShowInvite={(regenerate = false) => void showRowInvite(e, regenerate)}
+              onUnlink={() => void unlinkEmployee(e)}
               invite={rowInvite?.employeeId === e.id ? rowInvite : null}
               error={rowError?.employeeId === e.id ? rowError.message : null}
               onSetRestrictions={(patch) => void setRestriction(e.id, patch)}
@@ -314,6 +333,7 @@ export function EmployeeRow({
   onRename,
   onPreferredName,
   onShowInvite,
+  onUnlink,
   position,
   onReorder,
   onBirthDate,
@@ -346,7 +366,8 @@ export function EmployeeRow({
   /** When provided, an admin can set how the bot addresses this worker. */
   onPreferredName?: (preferredName: string | null) => void;
   /** When provided, an unlinked worker's invite link can be re-shown. */
-  onShowInvite?: () => void;
+  onShowInvite?: (regenerate?: boolean) => void;
+  onUnlink?: () => void;
   /** Every row gets the «Ограничения» checkboxes — active and archived alike. */
   onSetRestrictions: (patch: { excludedFromAssignment?: boolean; excludedFromSwaps?: boolean }) => void;
   /** Every row gets the «Наблюдатель» toggle — active and archived alike, same
@@ -489,9 +510,18 @@ export function EmployeeRow({
             </ActionButton>
           )}
           {onShowInvite && !linked && (
-            <ActionButton compact disabled={busy} onClick={onShowInvite}>
+            <ActionButton compact disabled={busy} onClick={() => onShowInvite(false)}>
               🔗 Ссылка
             </ActionButton>
+          )}
+          {onUnlink && linked && (
+            <ConfirmButton
+              label="Отвязать TG"
+              question={`Отвязать Telegram у ${employee.displayName}? Старая привязка сбросится, появится новая ссылка-приглашение.`}
+              confirmLabel="Да, отвязать"
+              disabled={busy}
+              onConfirm={onUnlink}
+            />
           )}
           {onToggleAdmin && linked && (
             <ActionButton compact loading={busy} disabled={busy} onClick={onToggleAdmin}>
@@ -581,7 +611,13 @@ export function EmployeeRow({
             {error}
           </div>
         )}
-        {invite && !linked && <RowInviteLink invite={invite} />}
+        {invite && !linked && (
+          <RowInviteLink
+            invite={invite}
+            busy={busy}
+            onRegenerate={onShowInvite ? () => onShowInvite(true) : undefined}
+          />
+        )}
       </div>
     </Card>
   );
@@ -591,8 +627,17 @@ export function EmployeeRow({
  *  только скопировать кнопкой: в вебвью мини-аппа нет буфера обмена без
  *  безопасного контекста, а ссылка, которую нельзя вынуть с экрана, равна
  *  отсутствию ссылки. */
-function RowInviteLink({ invite }: { invite: { inviteToken: string; inviteLink: string | null } }) {
+function RowInviteLink({
+  invite,
+  busy,
+  onRegenerate,
+}: {
+  invite: { inviteToken: string; inviteLink: string | null };
+  busy?: boolean;
+  onRegenerate?: () => void;
+}) {
   const link = invite.inviteLink ?? invite.inviteToken;
+  const [copied, setCopied] = useState(false);
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
       <Hint>🔗 Отправь ссылку — по ней работник привяжет Telegram.</Hint>
@@ -604,6 +649,24 @@ function RowInviteLink({ invite }: { invite: { inviteToken: string; inviteLink: 
         }}
       >
         {link}
+      </div>
+      <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+        <ActionButton
+          compact
+          onClick={() => {
+            void navigator.clipboard?.writeText(link).then(() => {
+              setCopied(true);
+              setTimeout(() => setCopied(false), 1500);
+            }).catch(() => {});
+          }}
+        >
+          {copied ? "Скопировано" : "Копировать"}
+        </ActionButton>
+        {onRegenerate && (
+          <ActionButton compact disabled={busy} onClick={onRegenerate}>
+            Создать новую
+          </ActionButton>
+        )}
       </div>
     </div>
   );

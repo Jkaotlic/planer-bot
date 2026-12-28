@@ -103,3 +103,31 @@ export const employeeInviteResponseSchema = z
   .object({ inviteToken: z.string(), inviteLink: z.string().nullable() })
   .strict();
 export type EmployeeInviteResponse = z.infer<typeof employeeInviteResponseSchema>;
+
+/** Ответ отвязки Telegram: обновлённый работник и новая ссылка-приглашение. */
+export const unlinkEmployeeResponseSchema = z
+  .object({
+    employee: adminEmployeeSchema,
+    inviteToken: z.string(),
+    inviteLink: z.string().nullable(),
+  })
+  .strict();
+export type UnlinkEmployeeResponse = z.infer<typeof unlinkEmployeeResponseSchema>;
+
+/** Перевод кодов отказа ручек работников в понятные русские фразы. */
+export function employeeRefusalText(message: string): string {
+  switch (message) {
+    case "last_admin":
+      return "Это последний админ — сначала назначь админом кого-то ещё.";
+    case "archived":
+      return "Работник в архиве — сначала верни его из архива.";
+    case "already_linked":
+      return "Телеграм уже привязан — ссылка больше не нужна.";
+    case "not_linked":
+      return "Телеграм ещё не привязан.";
+    case "not_found":
+      return "Такой записи больше нет — обнови экран.";
+    default:
+      return message;
+  }
+}

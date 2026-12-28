@@ -351,9 +351,32 @@ export function getByCalendarToken(db: Db, token: string): Employee | undefined 
   return db.select().from(employees).where(eq(employees.calendarToken, token)).get();
 }
 
-/** Count of active admins — used to block removing the last one (lockout guard). */
+/**
+ * Считает только активных админов с привязанным Telegram — непривязанный
+ * админ не может войти и не должен блокировать защиту `last_admin`.
+ */
 export function countActiveAdmins(db: Db): number {
-  return db.select().from(employees).where(and(eq(employees.isAdmin, true), eq(employees.isActive, true))).all().length;
+  return db
+    .select()
+    .from(employees)
+    .where(and(eq(employees.isAdmin, true), eq(employees.isActive, true), isNotNull(employees.telegramUserId)))
+    .all().length;
+}
+
+/** Сбрасывает привязку Telegram и ставит новый одноразовый токен приглашения. */
+export function unlinkTelegramAccount(db: Db, id: number, inviteToken: string): Employee | undefined {
+  return db
+    .update(employees)
+    .set({
+      telegramUserId: null,
+      tgUsername: null,
+      tgFirstName: null,
+      botBlockedAt: null,
+      inviteToken,
+    })
+    .where(eq(employees.id, id))
+    .returning()
+    .all()[0];
 }
 
 export function listAdmins(db: Db): Employee[] {
