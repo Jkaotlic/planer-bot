@@ -912,8 +912,8 @@ button {
   font-size: var(--text-meta);
   font-weight: 600;
   background: var(--surface-secondary);
-  background: color-mix(in srgb, var(--button) 16%, transparent);
-  color: var(--button);
+  background: color-mix(in srgb, var(--link) 16%, transparent);
+  color: var(--link);
   white-space: nowrap;
 }
 
@@ -1221,12 +1221,13 @@ button {
 
 .schedule-table thead th.today-col .dom {
   display: inline-flex;
+  align-self: flex-start;
   align-items: center;
   justify-content: center;
   width: auto;
   min-width: 26px;
   height: 24px;
-  padding: 0 6px;
+  padding: 0 7px;
   opacity: 1;
   border-radius: var(--radius-pill);
   background: var(--link);
@@ -2458,8 +2459,9 @@ textarea {
   font-size: var(--text-sub);
 }
 
-.settings-reminder-hour {
+.settings-reminder-row input[type="time"].settings-reminder-hour {
   width: auto;
+  flex: none;
 }
 
 .payment-toggle.is-paid {
@@ -3278,11 +3280,13 @@ textarea {
 
 /* Час рассылки напоминаний на «Настройках». */
 .settings-reminder-row {
-  display: inline-flex;
+  display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 8px;
   padding: 10px 0 4px;
   font-size: var(--text-sub);
+  white-space: nowrap;
 }
 
 .settings-reminder-note {
