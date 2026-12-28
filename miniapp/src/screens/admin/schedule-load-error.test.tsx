@@ -92,6 +92,10 @@ describe("упавшая неделя в мобильной админке ви�
     // «Заполнить неделю» — один из зовущих `loadWeek`; раньше эту же ветку
     // проверяли кнопкой «Распределить честно», которой больше нет.
     await click(button(el, "📅 Заполнить неделю"));
+    const personRow = [...el.querySelectorAll<HTMLButtonElement>("button.person-picker-row")].find(
+      (b) => !b.textContent?.includes("— выберите —"),
+    )!;
+    await click(personRow);
     const weekSelect = el.querySelector("select") as HTMLSelectElement;
     const preset = [...weekSelect.options].find((o) => o.value.startsWith("p:"))!;
     await act(async () => {

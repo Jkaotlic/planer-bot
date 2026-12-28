@@ -295,9 +295,9 @@ describe("колбэки заказа", () => {
     });
     const api = recordApi(bot);
     for (let k = 0; k < 3; k++) await tap(bot, 333, `order:add:${market.id}:${place.menu[0]!.id}`);
-    expect(api.answers.at(-1)).toBe("＋ Икра кетовая (1,2 кг)");
+    expect(api.answers.at(-1)).toBe("＋ Икра кетовая (1,2 кг · 7\u00a0200\u00a0₽)");
     await tap(bot, 333, `order:add:${order.id}:${shawarmaId}`);
-    expect(api.answers.at(-1)).toBe("＋ Шаурма (×1)");
+    expect(api.answers.at(-1)).toBe("＋ Шаурма (×1 · 350\u00a0₽)");
   });
 
   it("«Убрать» и «Не буду» работают; посторонний получает отказ", async () => {

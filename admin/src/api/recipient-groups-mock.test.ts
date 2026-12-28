@@ -10,7 +10,7 @@ describe("мок групп адресатов", () => {
     const a = await mockCreateRecipientGroup({ name: "  Тест-группа  ", memberIds: [1, 1, 2] });
     expect(a.name).toBe("Тест-группа");
     expect(a.memberIds).toEqual([1, 2]);
-    await expect(mockCreateRecipientGroup({ name: "тест-ГРУППА", memberIds: [] })).rejects.toThrow(
+    await expect(mockCreateRecipientGroup({ name: "тест-ГРУППА", memberIds: [1] })).rejects.toThrow(
       "Группа с таким названием уже есть.",
     );
     const saved = await mockSaveRecipientGroup(a.id, { memberIds: [2] });
@@ -20,14 +20,15 @@ describe("мок групп адресатов", () => {
     await expect(mockDeleteRecipientGroup(a.id)).rejects.toThrow("Группы больше нет.");
   });
 
-  it("пустое имя и неизвестный человек — отказ", async () => {
-    await expect(mockCreateRecipientGroup({ name: "   ", memberIds: [] })).rejects.toThrow("Проверь название");
+  it("пустое имя, пустой состав и неизвестный человек — отказ", async () => {
+    await expect(mockCreateRecipientGroup({ name: "   ", memberIds: [1] })).rejects.toThrow("Проверь название");
+    await expect(mockCreateRecipientGroup({ name: "Пустая", memberIds: [] })).rejects.toThrow("Проверь название");
     await expect(mockCreateRecipientGroup({ name: "Ещё", memberIds: [99999] })).rejects.toThrow("нет в команде");
   });
 
   it("список отсортирован по названию", async () => {
-    const b = await mockCreateRecipientGroup({ name: "Яблоко", memberIds: [] });
-    const a = await mockCreateRecipientGroup({ name: "Арбуз", memberIds: [] });
+    const b = await mockCreateRecipientGroup({ name: "Яблоко", memberIds: [1] });
+    const a = await mockCreateRecipientGroup({ name: "Арбуз", memberIds: [1] });
     const names = (await mockGetRecipientGroups()).map((g) => g.name);
     expect(names.indexOf("Арбуз")).toBeLessThan(names.indexOf("Яблоко"));
     await mockDeleteRecipientGroup(a.id);

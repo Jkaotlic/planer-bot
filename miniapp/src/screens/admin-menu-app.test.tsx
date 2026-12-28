@@ -141,19 +141,19 @@ describe("админка: меню разделов", () => {
     expect(el.querySelectorAll('[role="tab"]')).toHaveLength(0);
   });
 
-  it("2. «‹ Разделы» ведёт в меню из десяти строк по порядку", async () => {
+  it("2. «‹ Разделы» ведёт в меню из одиннадцати строк по порядку", async () => {
     const el = await mount({ isAdmin: true });
     await click(tabItem(el, "Админ"));
     await untilH1(el, "Расписание");
     await click(backButton(el)!);
     await untilH1(el, "Админ");
-    await until(() => menuRows(el).length === 10, "десять строк меню");
+    await until(() => menuRows(el).length === 11, "одиннадцать строк меню");
     const rows = menuRows(el);
     // Раздел «На подтверждение» — первым в «График»: он про решение, которого ждут люди.
     expect(rows[0]!.textContent).toContain("На подтверждение");
     // Название строки — ровно из `.ui-menu-row__title`: `toContain` по тексту всей
     // строки пропустил бы подмену названия, пока оно лежит где-то в пояснении.
-    expect(rows.map(rowTitle)).toEqual(["На подтверждение", "Расписание", "Выходные", "Работники", "Группы", "Анонсы", "Чек-листы", "Журнал", "Баги", "Настройки"]);
+    expect(rows.map(rowTitle)).toEqual(["На подтверждение", "Расписание", "Выходные", "Виды смен", "Работники", "Группы", "Анонсы", "Чек-листы", "Журнал", "Баги", "Настройки"]);
     expect(backButton(el)).toBeNull();
   });
 

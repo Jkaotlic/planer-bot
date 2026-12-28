@@ -113,7 +113,21 @@ describe("weekend market repos", () => {
     void julyAssignment;
   });
 
-  it.each(["reassigned", "recategorized", "deleted"])("excludes confirmed work from payment and fairness if its entry was %s", (change) => {
+  it.each(["recategorized", "deleted"])("excludes confirmed work from payment and fairness if its entry was %s", (change) => {
+    const db = makeTestDb();
+    const worker = createEmployee(db, { displayName: "Игорь" });
+    const slot = createVacantSlot(db, { date: "2026-07-18", start: "09:00", end: "17:00" });
+    const assignment = createAssignment(db, { slotId: slot.id, employeeId: worker.id, hours: 8 });
+    const shift = createShift(db, { date: slot.date, start: slot.start, end: slot.end, category: "weekend_work", employeeId: worker.id });
+    confirmAssignment(db, assignment.id, shift.id);
+    if (change === "recategorized") updateShift(db, shift.id, { category: "shift" });
+    if (change === "deleted") deleteShift(db, shift.id);
+
+    expect(countConfirmedByEmployeeInMonth(db, worker.id, "2026-07")).toBe(0);
+    expect(listConfirmedWorkInRange(db, "2026-07-01", "2026-07-31")).toEqual([]);
+  });
+
+  it("counts reassigned weekend_work for the person who actually works it", () => {
     const db = makeTestDb();
     const worker = createEmployee(db, { displayName: "Игорь" });
     const other = createEmployee(db, { displayName: "Аня" });
@@ -121,12 +135,12 @@ describe("weekend market repos", () => {
     const assignment = createAssignment(db, { slotId: slot.id, employeeId: worker.id, hours: 8 });
     const shift = createShift(db, { date: slot.date, start: slot.start, end: slot.end, category: "weekend_work", employeeId: worker.id });
     confirmAssignment(db, assignment.id, shift.id);
-    if (change === "reassigned") updateShift(db, shift.id, { employeeId: other.id });
-    if (change === "recategorized") updateShift(db, shift.id, { category: "shift" });
-    if (change === "deleted") deleteShift(db, shift.id);
+    updateShift(db, shift.id, { employeeId: other.id });
 
     expect(countConfirmedByEmployeeInMonth(db, worker.id, "2026-07")).toBe(0);
-    expect(listConfirmedWorkInRange(db, "2026-07-01", "2026-07-31")).toEqual([]);
+    expect(listConfirmedWorkInRange(db, "2026-07-01", "2026-07-31")).toEqual([
+      { employeeId: other.id, date: "2026-07-18", start: "09:00", end: "17:00" },
+    ]);
   });
 
   it("confirmed work moved to another month counts in the new month", () => {

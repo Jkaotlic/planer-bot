@@ -130,7 +130,7 @@ describe("«Виды смен»", () => {
 });
 
 describe("«Кто что может»", () => {
-  it("«назад» — тихая кнопка сверху; у каждой строки вида две ui-галочки с понятным именем", async () => {
+  it("«назад» — тихая кнопка сверху; у каждой строки вида ui-галочка с понятным именем", async () => {
     mockKinds();
     const onClose = vi.fn();
     const el = await mount(createElement(AdminShiftKinds, { employees: EMPLOYEES, onClose }));
@@ -144,7 +144,6 @@ describe("«Кто что может»", () => {
     const boxes = [...el.querySelectorAll(".ui-check input[type='checkbox']")] as HTMLInputElement[];
     expect(boxes.map((b) => b.getAttribute("aria-label"))).toEqual([
       "Игорь Петров: допущен к «Ночь»",
-      "Игорь Петров: любит «Ночь»",
     ]);
   });
 });

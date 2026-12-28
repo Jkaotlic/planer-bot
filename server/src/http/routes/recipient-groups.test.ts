@@ -44,20 +44,21 @@ describe("группы по HTTP", () => {
   });
 
   it("работник не может создать, править и удалить группу — 403, база не тронута", async () => {
-    const { app, anyaT, igorT } = await stage();
-    await app.request(new Request("http://x/api/admin/recipient-groups", send(anyaT, { name: "A", memberIds: [] })));
-    expect((await app.request(new Request("http://x/api/admin/recipient-groups", send(igorT, { name: "B", memberIds: [] })))).status).toBe(403);
+    const { app, anyaT, igorT, anya } = await stage();
+    await app.request(new Request("http://x/api/admin/recipient-groups", send(anyaT, { name: "A", memberIds: [anya] })));
+    expect((await app.request(new Request("http://x/api/admin/recipient-groups", send(igorT, { name: "B", memberIds: [anya] })))).status).toBe(403);
     expect((await app.request(new Request("http://x/api/admin/recipient-groups/1", send(igorT, { name: "Z" }, "PUT")))).status).toBe(403);
     expect((await app.request(new Request("http://x/api/admin/recipient-groups/1", send(igorT, {}, "DELETE")))).status).toBe(403);
     const list = await (await app.request(new Request("http://x/api/recipient-groups", get(igorT)))).json();
     expect(list.groups.map((g: { name: string }) => g.name)).toEqual(["A"]);
   });
 
-  it("кривое имя — 400, дубликат — 409 с текстом, удаление — затем 404", async () => {
-    const { app, anyaT } = await stage();
-    expect((await app.request(new Request("http://x/api/admin/recipient-groups", send(anyaT, { name: "", memberIds: [] })))).status).toBe(400);
-    await app.request(new Request("http://x/api/admin/recipient-groups", send(anyaT, { name: "A", memberIds: [] })));
-    const dup = await app.request(new Request("http://x/api/admin/recipient-groups", send(anyaT, { name: "a", memberIds: [] })));
+  it("кривое имя или пустой состав — 400, дубликат — 409 с текстом, удаление — затем 404", async () => {
+    const { app, anyaT, anya } = await stage();
+    expect((await app.request(new Request("http://x/api/admin/recipient-groups", send(anyaT, { name: "", memberIds: [anya] })))).status).toBe(400);
+    expect((await app.request(new Request("http://x/api/admin/recipient-groups", send(anyaT, { name: "Empty", memberIds: [] })))).status).toBe(400);
+    await app.request(new Request("http://x/api/admin/recipient-groups", send(anyaT, { name: "A", memberIds: [anya] })));
+    const dup = await app.request(new Request("http://x/api/admin/recipient-groups", send(anyaT, { name: "a", memberIds: [anya] })));
     expect(dup.status).toBe(409);
     expect((await dup.json()).error).toBe("Группа с таким названием уже есть.");
     expect((await app.request(new Request("http://x/api/admin/recipient-groups/1", send(anyaT, {}, "DELETE")))).status).toBe(200);
@@ -65,16 +66,16 @@ describe("группы по HTTP", () => {
   });
 
   it("правка пишет аудит с числом участников", async () => {
-    const { app, db, anyaT, igor } = await stage();
-    await app.request(new Request("http://x/api/admin/recipient-groups", send(anyaT, { name: "A", memberIds: [] })));
+    const { app, db, anyaT, anya, igor } = await stage();
+    await app.request(new Request("http://x/api/admin/recipient-groups", send(anyaT, { name: "A", memberIds: [anya] })));
     await app.request(new Request("http://x/api/admin/recipient-groups/1", send(anyaT, { memberIds: [igor] }, "PUT")));
     const row = listRecentAudit(db, 10).find((r) => r.type === "recipient_group_changed" && (r.payload as { action: string }).action === "состав");
     expect(row!.payload).toMatchObject({ groupId: 1, name: "A", members: 1 });
   });
 
   it("переименование пишет oldName, смена состава — «состав»", async () => {
-    const { app, db, anyaT, igor } = await stage();
-    await app.request(new Request("http://x/api/admin/recipient-groups", send(anyaT, { name: "A", memberIds: [] })));
+    const { app, db, anyaT, anya, igor } = await stage();
+    await app.request(new Request("http://x/api/admin/recipient-groups", send(anyaT, { name: "A", memberIds: [anya] })));
     await app.request(new Request("http://x/api/admin/recipient-groups/1", send(anyaT, { name: "B" }, "PUT")));
     await app.request(new Request("http://x/api/admin/recipient-groups/1", send(anyaT, { memberIds: [igor] }, "PUT")));
     const rows = listRecentAudit(db, 10).filter((r) => r.type === "recipient_group_changed").map((r) => r.payload as Record<string, unknown>);
