@@ -817,11 +817,16 @@ export function App() {
             setEditingEntry(null);
           }}
           onSave={async (input) => {
-            if (editingEntry) await apiClient.updateEntry(editingEntry.id, input);
-            else await apiClient.createEntry(input);
+            const { notified } = editingEntry
+              ? await apiClient.updateEntry(editingEntry.id, input)
+              : await apiClient.createEntry(input);
             setPanelTarget(null);
             setEditingEntry(null);
             await refreshSchedule();
+            const notice = withNotifyNotice(editingEntry ? "Запись обновлена" : "Запись добавлена", notified);
+            if (notice !== (editingEntry ? "Запись обновлена" : "Запись добавлена")) {
+              setScreenNotice({ kind: "success", text: notice });
+            }
           }}
           onSaveRange={async (input) => {
             const result = await apiClient.createEntryRange(input);
@@ -841,9 +846,13 @@ export function App() {
           onDelete={
             editingEntry
               ? async () => {
-                  await apiClient.deleteEntry(editingEntry.id);
+                  const { notified } = await apiClient.deleteEntry(editingEntry.id);
                   setEditingEntry(null);
                   await refreshSchedule();
+                  const notice = withNotifyNotice("Запись удалена", notified);
+                  if (notice !== "Запись удалена") {
+                    setScreenNotice({ kind: "success", text: notice });
+                  }
                 }
               : undefined
           }

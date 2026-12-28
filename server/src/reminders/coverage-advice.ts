@@ -2,6 +2,7 @@ import type { Bot } from "grammy";
 import { addDaysIso, coverageAdviceText, eachDayIso, parseCoverage, scheduleGaps } from "@planer/shared";
 import type { Db } from "../db/client";
 import { listShiftsOverlapping } from "../repo/shifts";
+import { listActive } from "../repo/employees";
 import { listActiveTemplates } from "../repo/templates";
 import { acknowledgedCoverageDates, coverageAdviceSentOn, pruneCoverageAcks, markCoverageAdviceSent, reminderHour, restoreCoverageAdviceSent } from "../repo/settings";
 import { loadCalendar } from "../repo/calendar-days";
@@ -44,7 +45,8 @@ export async function runCoverageAdviceTick(
   const to = addDaysIso(now.date, ADVICE_DAYS);
   // `listShiftsOverlapping`, а не `listShiftsInRange`: недельное дежурство,
   // начавшееся до окна, закрывает свои дни внутри окна.
-  const entries = listShiftsOverlapping(db, from, to);
+  const activeIds = new Set(listActive(db).map((e) => e.id));
+  const entries = listShiftsOverlapping(db, from, to).filter((e) => e.employeeId == null || activeIds.has(e.employeeId));
   const templates = listActiveTemplates(db).map((t) => ({
     templateId: t.id,
     name: t.name,

@@ -10,7 +10,6 @@ import {
   filterPeople,
   rolesOfPerson,
   toggleAllowed,
-  togglePreference,
   type PersonKindRole,
 } from "@planer/shared";
 import { useEntryPalette } from "../categories";
@@ -28,9 +27,7 @@ import { routeAuthError, useAuthRequired } from "../auth-required";
 export function personSummary(roles: readonly PersonKindRole[]): string {
   if (roles.length === 0) return "видов смен пока нет";
   const allowed = roles.filter((role) => role.allowed).length;
-  const preferred = roles.filter((role) => role.preferred).length;
-  const head = allowed === roles.length ? `допущен ко всем (${roles.length})` : `допущен к ${allowed} из ${roles.length}`;
-  return preferred > 0 ? `${head} · любит: ${preferred}` : head;
+  return allowed === roles.length ? `допущен ко всем (${roles.length})` : `допущен к ${allowed} из ${roles.length}`;
 }
 
 /**
@@ -220,7 +217,7 @@ export function ShiftKindsScreen({ employees, onNormSaved }: {
       </div>
       <p className="kinds-intro">
         Галочка «допущен» стоит у всех, пока у вида смены никого не отметили: пустой список значит «могут все».
-        Снимешь первую — список зафиксируется по остальным. «Любит» не перебивает очередь, а решает ничью.
+        Снимешь первую — список зафиксируется по остальным.
       </p>
       <PersonSearch value={query} onChange={setQuery} count={active.length} disabled={busyPersonId !== null} />
       <div className="employees-list">
@@ -233,7 +230,6 @@ export function ShiftKindsScreen({ employees, onNormSaved }: {
             busy={busyPersonId === employee.id}
             onToggleOpen={() => setOpenPersonId((current) => (current === employee.id ? null : employee.id))}
             onToggleAllowed={(kind) => void toggleAllowedFor(kind, employee.id)}
-            onTogglePreferred={(kind) => void save(kind, { preference: togglePreference(kind.preference, employee.id) }, employee.id)}
           />
         ))}
         {visiblePeople.length === 0 && active.length > 0 && (
@@ -281,7 +277,9 @@ function ReminderRow({
           className="kind-reminder-toggle"
           checked={kind.sendReminder}
           disabled={busy}
-          onChange={(e) => void onReminder(e.target.checked, trimmed || null)}
+          // Шлём сохранённый текст, а не несохранённый черновик из поля ниже:
+          // иначе выключение галочки сохраняло бы черновик или падало на опечатке.
+          onChange={(e) => void onReminder(e.target.checked, kind.reminderText)}
         />
         Напоминать накануне
       </label>
@@ -467,7 +465,6 @@ function PersonCard({
   busy,
   onToggleOpen,
   onToggleAllowed,
-  onTogglePreferred,
 }: {
   employee: Employee;
   kinds: readonly TemplateRolesView[];
@@ -475,7 +472,6 @@ function PersonCard({
   busy: boolean;
   onToggleOpen: () => void;
   onToggleAllowed: (kind: TemplateRolesView) => void;
-  onTogglePreferred: (kind: TemplateRolesView) => void;
 }) {
   const colours = personPalette(employee.id);
   const roles = rolesOfPerson(kinds, employee.id);
@@ -496,7 +492,6 @@ function PersonCard({
           <div className="kind-people-head">
             <span>Вид смены</span>
             <span title="Может брать этот вид смены">Допущен</span>
-            <span title="Мягкий приоритет при равном числе таких смен">Любит</span>
           </div>
           {kinds.map((kind, index) => (
             <KindRow
@@ -506,7 +501,6 @@ function PersonCard({
               employeeName={employee.displayName}
               busy={busy}
               onToggleAllowed={() => onToggleAllowed(kind)}
-              onTogglePreferred={() => onTogglePreferred(kind)}
             />
           ))}
         </div>
@@ -521,14 +515,12 @@ function KindRow({
   employeeName,
   busy,
   onToggleAllowed,
-  onTogglePreferred,
 }: {
   kind: TemplateRolesView;
   role: PersonKindRole;
   employeeName: string;
   busy: boolean;
   onToggleAllowed: () => void;
-  onTogglePreferred: () => void;
 }) {
   const palette = useEntryPalette({ templateId: kind.templateId, category: kind.category }, [
     { id: kind.templateId, accent: kind.accent },
@@ -549,13 +541,6 @@ function KindRow({
         disabled={busy}
         aria-label={`${employeeName}: допущен к «${kind.name}»`}
         onChange={onToggleAllowed}
-      />
-      <input
-        type="checkbox"
-        checked={role.preferred}
-        disabled={busy}
-        aria-label={`${employeeName}: любит «${kind.name}»`}
-        onChange={onTogglePreferred}
       />
     </label>
   );
@@ -580,7 +565,11 @@ function CoverageRow({
   onCoverage: (coverage: number[]) => Promise<void>;
 }) {
   const [draft, setDraft] = useState<string[]>(() => kind.coverage.map(String));
-  const dirty = draft.join(",") !== kind.coverage.join(",");
+  const coverageKey = kind.coverage.join(",");
+  useEffect(() => {
+    setDraft(coverageKey.split(","));
+  }, [coverageKey]);
+  const dirty = draft.join(",") !== coverageKey;
 
   return (
     <div className="kind-coverage">

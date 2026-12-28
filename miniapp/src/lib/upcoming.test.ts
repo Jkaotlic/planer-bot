@@ -123,4 +123,16 @@ describe("remainingThisWeek", () => {
     );
     expect(res.count).toBe(3);
   });
+
+  it("не считает смены под больничным (waitsForCover) и нераспознанные клетки", () => {
+    const res = remainingThisWeek(
+      [
+        entry({ date: "2026-08-06", category: "shift" }),
+        entry({ date: "2026-08-06", endDate: "2026-08-07", category: "sick_leave", start: null, end: null }),
+        entry({ date: "2026-08-08", category: "shift", start: null, end: null, unrecognisedCode: "??" }),
+      ],
+      WEDNESDAY,
+    );
+    expect(res).toEqual({ count: 0, hours: 0 });
+  });
 });

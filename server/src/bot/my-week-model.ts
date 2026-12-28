@@ -36,7 +36,12 @@ export function buildMyWeekState(db: Db, employeeId: number, today: string, mond
   const shifts = listEmployeeShiftsOverlapping(db, employeeId, monday, addDaysIso(monday, 6))
     .map(s => ({ ...s, ...pendingMarks(s) }));
   const templates = [...templatesByIds(db, shifts.map(s => s.templateId)).values()];
-  const row = buildWeekModel(monday, { employees: [{ id: employeeId, displayName: "", rosterOrder: null }], shifts }, templates).rows[0]!;
+  const row = buildWeekModel(
+    monday,
+    { employees: [{ id: employeeId, displayName: "", rosterOrder: null }], shifts },
+    templates,
+    { markAwaitingCover: true },
+  ).rows[0]!;
   const entries = row.cells[day]!.entries;
   const p = Math.min(page, Math.max(0, entries.length - 1));
   const entry = entries[p];
@@ -47,6 +52,7 @@ export function buildMyWeekState(db: Db, employeeId: number, today: string, mond
     const location = shorten(shift.location ?? "", 100);
     const hints: string[] = [];
     if (entry.pending) hints.push("Ждёт ОК админа");
+    if (entry.awaitsCover) hints.push("Ждёт замены");
     if (shift.start && shift.end && shift.end <= shift.start) hints.push("До следующего дня");
     if (title !== entry.title.trim() || location !== (shift.location ?? "").trim()) hints.push("Полностью — в мини-аппе");
     e = {

@@ -9,11 +9,12 @@ export interface EmployeeDiff {
 /**
  * Поля, ради которых человека вообще стоит будить.
  *
- * Заметка, подпись, пресет и локация сюда не входят: они меняют, как запись
- * выглядит, а не что человеку делать. Список закрыт намеренно — «уведомлять обо
- * всём подряд» кончается тем, что уведомления перестают читать.
+ * `templateId`, `title` и `location` входят сюда намеренно: переключение
+ * дежурства «Телефон» → «Поклонка» или смена адреса выезда при тех же часах
+ * меняет место работы человека. `note` остаётся снаружи, чтобы правка пометки
+ * не спамила команду.
  */
-const SIGNIFICANT = ["employeeId", "date", "endDate", "start", "end", "category"] as const;
+const SIGNIFICANT = ["employeeId", "date", "endDate", "start", "end", "category", "templateId", "title", "location"] as const;
 
 function differs(a: Shift, b: Shift): boolean {
   return SIGNIFICANT.some((field) => a[field] !== b[field]);

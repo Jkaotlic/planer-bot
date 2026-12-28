@@ -232,7 +232,7 @@ export function AddEntryPanel({
       setError("«По» не может быть раньше, чем «с»");
       return;
     }
-    if (viaRange && plan.days.length === 0) {
+    if (viaRange && plan.days.length === 0 && category !== "weekend_work") {
       setError("В этом диапазоне не остаётся ни одного дня");
       return;
     }

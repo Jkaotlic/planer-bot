@@ -146,11 +146,11 @@ export function FillWeekPanel({ employees, templates, weekDates, calendar, onCan
 
         <div className="field-group">
           <label className="field-label" htmlFor="fill-week-all">
-            Все будни одним вариантом (Сб/Вс не трогаем)
+            Все рабочие дни недели (с учётом праздников и рабочих суббот)
           </label>
           <select
             id="fill-week-all"
-            aria-label="Все будни одним вариантом"
+            aria-label="Все рабочие дни недели"
             value=""
             disabled={saving}
             onChange={(e) => setWholeWeek(e.target.value)}

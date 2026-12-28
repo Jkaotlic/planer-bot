@@ -1,6 +1,18 @@
 import { and, eq, gte, inArray, lte, or, sql } from "drizzle-orm";
 import type { Db } from "../db/client";
-import { employees, shifts, auditLog, swapRequests, reminderLog, weekendAssignments, handovers } from "../db/schema";
+import {
+  employees,
+  shifts,
+  auditLog,
+  swapRequests,
+  reminderLog,
+  weekendAssignments,
+  handovers,
+  sickLeaveApprovalMessages,
+  type Handover,
+  type Shift,
+  type SickLeaveApprovalMessage,
+} from "../db/schema";
 import { createEntrySchema } from "../http/entry-schema";
 import { listActive, getEmployeeById, normalizeFullName } from "../repo/employees";
 import { listActiveTemplates } from "../repo/templates";
@@ -26,7 +38,11 @@ export type ImportSummary = {
 
 /** The summary plus the material only the caller can act on: who to tell that
  *  their swap is off, described while the shifts it names still existed. */
-export type ImportResult = ImportSummary & { expiredSwaps: SwapAuditPayload[] };
+export type ImportResult = ImportSummary & {
+  expiredSwaps: SwapAuditPayload[];
+  cancelledHandovers: { handover: Handover; shift: Shift | undefined }[];
+  closedApprovals: { messages: SickLeaveApprovalMessage[]; shift: Shift }[];
+};
 
 export interface ApplyOptions {
   /** Replace what is already in the span instead of refusing. */
@@ -108,7 +124,10 @@ export function applyRosterImport(
     let deleted = 0;
     let preservedCrowded = 0;
     let expiredSwaps: SwapAuditPayload[] = [];
+    let cancelledHandovers: { handover: Handover; shift: Shift | undefined }[] = [];
+    let closedApprovals: { messages: SickLeaveApprovalMessage[]; shift: Shift }[] = [];
     let crowded = new Set<string>();
+    let keptCells = new Set<string>();
     // Re-import guard: a second pass over an already-imported month must never
     // silently double every entry (Stage 3 reads these counts for fairness proposals).
     // With `overwrite` the admin has explicitly chosen to replace it instead.
@@ -157,6 +176,16 @@ export function applyRosterImport(
             encodeEntryCode(s, templatesById) !== UNENCODABLE_CODE &&
             !untouchable(s),
         );
+        // Не удалённые записи людей из файла (некодируемые `?`, больничные,
+        // `weekend_work` и записи, задевшие `?` в файле) остаются в БД — не
+        // вставляем поверх них дубли из CSV.
+        const encodableIds = new Set(encodable.map((s) => s.id));
+        for (const s of existing) {
+          if (s.employeeId == null || !claimedBy.has(s.employeeId) || encodableIds.has(s.id)) continue;
+          for (const d of datesInRange(s.date, s.endDate ?? s.date)) {
+            keptCells.add(cellKey(s.employeeId, d));
+          }
+        }
 
         // A range that starts before or ends after the span reaches outside the file's
         // authority: deleting it would destroy a month the CSV never described, and
@@ -190,6 +219,31 @@ export function applyRosterImport(
           tx.update(swapRequests).set({ toShiftId: null }).where(inArray(swapRequests.toShiftId, ids)).run();
           tx.delete(reminderLog).where(inArray(reminderLog.shiftId, ids)).run();
           tx.update(weekendAssignments).set({ shiftId: null }).where(inArray(weekendAssignments.shiftId, ids)).run();
+          // Снимаем кнопки «✅ ОК / ❌ Отклонить» у удаляемых pending-больничных.
+          const pendingSick = encodable.filter((s) => s.category === "sick_leave" && s.approvalRequestedAt != null);
+          for (const sick of pendingSick) {
+            const messages = tx.select().from(sickLeaveApprovalMessages)
+              .where(eq(sickLeaveApprovalMessages.shiftId, sick.id)).all();
+            if (messages.length > 0) closedApprovals.push({ messages, shift: sick });
+          }
+          // Гасим живые передачи, чью смену или больничный сносит перезапись, и
+          // передаём их наружу для рассылки «отбоя» коллегам после коммита.
+          const liveHandovers = tx.select().from(handovers).where(
+            and(
+              or(eq(handovers.status, "offered"), eq(handovers.status, "fanned")),
+              or(inArray(handovers.shiftId, ids), inArray(handovers.sickEntryId, ids)),
+            ),
+          ).all();
+          if (liveHandovers.length > 0) {
+            const shiftMap = new Map(existing.map((s) => [s.id, s]));
+            const hIds = liveHandovers.map((h) => h.id);
+            tx.update(handovers).set({ status: "cancelled", resolvedAt: new Date() })
+              .where(inArray(handovers.id, hIds)).run();
+            cancelledHandovers = liveHandovers.map((h) => ({
+              handover: { ...h, status: "cancelled" as const },
+              shift: h.shiftId != null ? shiftMap.get(h.shiftId) : undefined,
+            }));
+          }
           tx.update(handovers).set({ shiftId: null }).where(inArray(handovers.shiftId, ids)).run();
           tx.update(handovers).set({ sickEntryId: null }).where(inArray(handovers.sickEntryId, ids)).run();
           tx.delete(shifts).where(inArray(shifts.id, ids)).run();
@@ -215,9 +269,14 @@ export function applyRosterImport(
       }
       orderedIds.push(employeeId);
       for (const e of person.entries) {
-        // Клетка, в которой уже лежит больше одной записи, при перезаписи
-        // не удалялась — не дублируем её повторной вставкой из CSV.
-        if (crowded.size > 0 && datesInRange(e.date, e.endDate ?? e.date).some((d) => crowded.has(cellKey(employeeId, d)))) {
+        // Клетка, в которой осталась нетронутая запись (crowded, `?`, `spared`,
+        // больничный, `weekend_work`), не дублируется повторной вставкой из CSV.
+        if (
+          (crowded.size > 0 || keptCells.size > 0) &&
+          datesInRange(e.date, e.endDate ?? e.date).some(
+            (d) => crowded.has(cellKey(employeeId, d)) || keptCells.has(cellKey(employeeId, d)),
+          )
+        ) {
           preservedCrowded++;
           continue;
         }
@@ -282,7 +341,7 @@ export function applyRosterImport(
     return {
       employeesRenamed: renamed, employeesCreated: created, entriesInserted: inserted,
       entriesDeleted: deleted, cellsPreserved: decoded.preserved.length + preservedCrowded, unknowns: decoded.unknowns,
-      swapsExpired: expiredSwaps.length, expiredSwaps,
+      swapsExpired: expiredSwaps.length, expiredSwaps, cancelledHandovers, closedApprovals,
     };
   });
 }

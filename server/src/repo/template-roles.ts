@@ -150,13 +150,35 @@ export function setTemplateRoles(db: Db, templateId: number, roles: TemplateRole
   assertActive(db, [...new Set([...pool, ...preferred.map((row) => row.employeeId)])]);
 
   return db.transaction((tx) => {
+    // Сохраняем строки архивных сотрудников: UI их не получает (фильтруется на
+    // GET), и без этого любая правка галочек активных стёрла бы пул архивного,
+    // который обязан пережить восстановление (решение 2026-07-30).
+    const activeIds = new Set(
+      tx.select({ id: employees.id }).from(employees).where(eq(employees.isActive, true)).all().map((row) => row.id),
+    );
+    const keepPool = tx
+      .select({ employeeId: templatePool.employeeId })
+      .from(templatePool)
+      .where(eq(templatePool.templateId, templateId))
+      .all()
+      .map((row) => row.employeeId)
+      .filter((id) => !activeIds.has(id));
+    const keepPref = tx
+      .select({ employeeId: templatePreference.employeeId, weight: templatePreference.weight })
+      .from(templatePreference)
+      .where(eq(templatePreference.templateId, templateId))
+      .all()
+      .filter((row) => !activeIds.has(row.employeeId));
+
     tx.delete(templatePool).where(eq(templatePool.templateId, templateId)).run();
     tx.delete(templatePreference).where(eq(templatePreference.templateId, templateId)).run();
-    for (const employeeId of pool) {
+    for (const employeeId of new Set([...keepPool, ...pool])) {
       tx.insert(templatePool).values({ templateId, employeeId }).run();
     }
-    for (const row of preferred) {
-      tx.insert(templatePreference).values({ templateId, employeeId: row.employeeId, weight: row.weight }).run();
+    const prefById = new Map<number, number>(keepPref.map((row) => [row.employeeId, row.weight]));
+    for (const row of preferred) prefById.set(row.employeeId, row.weight);
+    for (const [employeeId, weight] of prefById) {
+      tx.insert(templatePreference).values({ templateId, employeeId, weight }).run();
     }
     return { pool, preference: Object.fromEntries(preferred.map((row) => [row.employeeId, row.weight])) };
   });

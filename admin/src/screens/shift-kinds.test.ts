@@ -23,9 +23,9 @@ describe("personSummary", () => {
       .toBe("допущен ко всем (2)");
   });
 
-  it("считает «любит» отдельной строкой", () => {
+  it("не добавляет снятую «любит» в сводку", () => {
     expect(personSummary([role({ preferred: true }), role({ templateId: 2, allowed: false, poolIsEmpty: false })]))
-      .toBe("допущен к 1 из 2 · любит: 1");
+      .toBe("допущен к 1 из 2");
   });
 
   it("без видов смен ничего не выдумывает", () => {

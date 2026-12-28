@@ -211,7 +211,9 @@ function ReminderRow({
       <CheckRow
         checked={kind.sendReminder}
         disabled={busy}
-        onChange={(next) => void onReminder(next, trimmed || null)}
+        // Шлём сохранённый текст, а не черновик из поля ниже: выключение
+        // галочки не должно сохранять недописанную фразу или падать на опечатке.
+        onChange={(next) => void onReminder(next, kind.reminderText)}
         label="Напоминать накануне"
       />
       <textarea
@@ -447,7 +449,11 @@ function CoverageRow({
   onCoverage: (coverage: number[]) => Promise<void>;
 }) {
   const [draft, setDraft] = useState<string[]>(() => kind.coverage.map(String));
-  const dirty = draft.join(",") !== kind.coverage.join(",");
+  const coverageKey = kind.coverage.join(",");
+  useEffect(() => {
+    setDraft(coverageKey.split(","));
+  }, [coverageKey]);
+  const dirty = draft.join(",") !== coverageKey;
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>

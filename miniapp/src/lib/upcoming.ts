@@ -1,4 +1,4 @@
-import { addDaysIso, countsForBalance, formatWeekRangeLabelIso, mondayOfIso } from "@planer/shared";
+import { addDaysIso, countsForBalance, formatWeekRangeLabelIso, mondayOfIso, waitsForCover } from "@planer/shared";
 import type { Shift } from "../api/client";
 import { durationHours } from "./shift";
 
@@ -67,6 +67,8 @@ export function groupUpcomingByWeek(shifts: readonly Shift[], today: string): Up
  */
 export function remainingThisWeek(shifts: readonly Shift[], today: string): { count: number; hours: number } {
   const sunday = addDaysIso(mondayOfIso(today), 6);
-  const mine = shifts.filter((s) => countsForBalance(s.category) && s.date >= today && s.date <= sunday);
+  const mine = shifts.filter(
+    (s) => countsForBalance(s.category) && !s.unrecognisedCode && !waitsForCover(s, shifts, s.date) && s.date >= today && s.date <= sunday,
+  );
   return { count: mine.length, hours: mine.reduce((sum, s) => sum + durationHours(s), 0) };
 }

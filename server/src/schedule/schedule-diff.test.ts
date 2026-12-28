@@ -55,9 +55,10 @@ describe("diffSchedules", () => {
     expect(d.size).toBe(0);
   });
 
-  it("правка подписи и пресета изменением не считается", () => {
+  it("смена пресета, подписи или места считается изменением (площадка дежурства / адрес)", () => {
     const d = diffSchedules([entry({ id: 1 })], [entry({ id: 1, title: "Дежурство", templateId: 4 })]);
-    expect(d.size).toBe(0);
+    expect(d.size).toBe(1);
+    expect(diffSchedules([entry({ id: 1, location: "Офис А" })], [entry({ id: 1, location: "Офис Б" })]).size).toBe(1);
   });
 
   it("смена владельца — снято прежнему, поставлено новому", () => {

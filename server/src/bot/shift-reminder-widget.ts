@@ -5,6 +5,7 @@ export interface ShiftReminderDetails {
   start: string;
   timeRange: string;
   location?: string | null;
+  heading?: string;
 }
 
 function escapeText(text: string): string {
@@ -32,7 +33,7 @@ h3{font-size:.92em;font-weight:600}
 </style>
 <section>
   <div class="heading">
-    <h3>Завтра смена</h3>
+    <h3>${escapeText(shift.heading ?? "Завтра смена")}</h3>
     <p class="date">${escapeText(formatDayMonth(shift.date))}</p>
   </div>
   <strong class="time">${escapeText(shift.timeRange)}</strong>

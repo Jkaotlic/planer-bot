@@ -161,6 +161,8 @@ export function TeamScreen({ templates, initialMode = "today", today, meId }: { 
           {view.schedule && view.displayMode === "today" && (
             <TeamTodayView
               model={buildTodayModel(view.displayDate, view.schedule, templates)}
+              date={view.displayDate}
+              calendar={view.schedule.calendar}
               isDark={isDark}
             />
           )}

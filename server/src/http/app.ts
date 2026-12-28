@@ -120,6 +120,7 @@ import {
   type CoverageAcks,
   isDayOff,
   isAbsence,
+  entriesClash,
   countsForBalance,
   categoryLabel,
   resolveShiftTimes,
@@ -1545,10 +1546,20 @@ export function createApp(deps: AppDeps): Hono<Env> {
     // рабочую запись она заменит, отпуск оставит (или вырежет, если просили), а
     // день, где записей две, пропустит, потому что какую из них переписывать,
     // знать неоткуда. Правило одно на сервер и оба мока — `entryRangeOccupancy`.
+    // Ночной хвост с предыдущего дня (`from - 1`): в `fill` не ставим утреннюю
+    // смену поверх хвоста вчерашней ночной.
+    const fromPrev = addDaysIso(input.from, -1);
+    const allInWindow = listShiftsOverlapping(db, isAbsence(input.category) ? input.from : fromPrev, input.to)
+      .filter((row) => row.employeeId === input.employeeId);
     const occupancy = entryRangeOccupancy(
-      listShiftsOverlapping(db, input.from, input.to).filter((row) => row.employeeId === input.employeeId),
+      allInWindow.filter((row) => (row.endDate ?? row.date) >= input.from && row.date <= input.to),
     );
     const { occupied, work: holder, absence: absenceOn } = occupancy;
+    if (!isAbsence(input.category) && input.mode !== "rewrite" && !occupied[input.from] && input.start && input.end) {
+      const candidate = { id: -1, date: input.from, start: input.start, end: input.end, endDate: null, category: input.category };
+      const clashesYesterday = allInWindow.some((row) => row.date === fromPrev && row.start != null && row.end != null && row.end <= row.start && entriesClash(row, candidate));
+      if (clashesYesterday) occupied[input.from] = "work";
+    }
 
     // Замена одного отсутствия проверяется ДО плана: id пришёл из формы, и
     // запись могли удалить, или форма спутала человека — молча расставить без
@@ -1671,15 +1682,21 @@ export function createApp(deps: AppDeps): Hono<Env> {
     });
 
     let notified = { delivered: 0, intended: 0 };
-    for (const cut of cuts) {
-      const reach = await announceAbsenceCut(cut, actorId, now);
-      if (reach) notified = reach;
-    }
+    const addNotified = (reach: { delivered: number; intended: number } | null | undefined) => {
+      if (!reach) return;
+      // Буфер склеивает все правки диапазона одному человеку в одно письмо —
+      // берём максимум, а не сумму, чтобы не потерять `{1,1}` и не удвоить одного адресата.
+      notified = {
+        delivered: Math.max(notified.delivered, reach.delivered),
+        intended: Math.max(notified.intended, reach.intended),
+      };
+    };
+    for (const cut of cuts) addNotified(await announceAbsenceCut(cut, actorId, now));
     for (const entry of created) {
-      notified = noticeBuffer.register({ actorEmployeeId: c.get("auth").employeeId, before: null, after: entry, now });
+      addNotified(noticeBuffer.register({ actorEmployeeId: c.get("auth").employeeId, before: null, after: entry, now }));
     }
     for (const { before, after } of updated) {
-      notified = noticeBuffer.register({ actorEmployeeId: c.get("auth").employeeId, before, after, now });
+      addNotified(noticeBuffer.register({ actorEmployeeId: c.get("auth").employeeId, before, after, now }));
       const expiredSwaps = expiredSwapsByShift.get(after.id);
       if (expiredSwaps) await notifyExpiredSwaps(expiredSwaps);
     }
@@ -1894,7 +1911,41 @@ export function createApp(deps: AppDeps): Hono<Env> {
       if (dateErr) return c.json(entryInvalidBody([{ path: ["date"], message: dateErr }]), 400);
     }
     const { result: entries, diffs } = withScheduleDiff(db, { from: dates[0]!, to: dates.at(-1)! }, () =>
-      db.transaction(() => parsed.data.entries.map((input) => createShift(db, withPresetLocation(input)))),
+      db.transaction(() => {
+        // Схлопываем подряд идущие однодневные отсутствия одного вида у одного
+        // человека в одну полосу `endDate`, и не дублируем записи поверх занятых дней.
+        const existingRows = listShiftsOverlapping(db, dates[0]!, dates.at(-1)!);
+        const busyKey = (empId: number | null | undefined, d: string) => `${empId ?? "none"}:${d}`;
+        const busy = new Set<string>();
+        for (const r of existingRows) {
+          for (const d of eachDayIso(r.date, r.endDate ?? r.date)) busy.add(busyKey(r.employeeId, d));
+        }
+        const sorted = [...parsed.data.entries].sort(
+          (a, b) => (a.employeeId ?? -1) - (b.employeeId ?? -1) || a.category.localeCompare(b.category) || a.date.localeCompare(b.date),
+        );
+        const collapsed: typeof sorted = [];
+        for (const item of sorted) {
+          if (item.employeeId != null && eachDayIso(item.date, item.endDate ?? item.date).some((d) => busy.has(busyKey(item.employeeId, d)))) {
+            continue;
+          }
+          const prev = collapsed.at(-1);
+          if (
+            prev &&
+            isAbsence(item.category) &&
+            prev.category === item.category &&
+            prev.employeeId === item.employeeId &&
+            (prev.title ?? null) === (item.title ?? null) &&
+            (prev.location ?? null) === (item.location ?? null) &&
+            (prev.note ?? null) === (item.note ?? null) &&
+            addDaysIso(prev.endDate ?? prev.date, 1) === item.date
+          ) {
+            prev.endDate = item.endDate ?? item.date;
+            continue;
+          }
+          collapsed.push({ ...item });
+        }
+        return collapsed.map((input) => createShift(db, withPresetLocation(input)));
+      }),
     );
     for (const entry of entries) recordAudit(db, "entry_created", c.get("auth").employeeId, entryAuditPayload(db, entry));
     const notified = await notifyScheduleChange(db, bot, {
@@ -2223,24 +2274,39 @@ export function createApp(deps: AppDeps): Hono<Env> {
   // an empty pool is an unconfigured preset and means everyone.
   app.get("/api/admin/templates/roles", requireAdmin(db, config.jwtSecret), (c) => {
     const roles = getAllTemplateRoles(db);
+    const activeIds = new Set(listActive(db).map((e) => e.id));
     const byTemplate = checklistIdsByTemplate(db);
     return c.json({
-      templates: listActiveTemplates(db).map((template) => ({
-        templateId: template.id,
-        name: template.name,
-        category: template.category,
-        accent: template.accent,
-        checklistIds: byTemplate.get(template.id) ?? [],
-        sendReminder: template.sendReminder,
-        reminderText: template.reminderText,
-        // Числами, а не строкой: по норме считают нехватку дня оба фронта, и
-        // разбор строки на каждом экране был бы третьей копией правила.
-        coverage: parseCoverage(template.coverage),
-        // Сводка недели называет виды без нормы, и вид «все оставшиеся» в неё
-        // попадать не должен: числа у него нет по смыслу, а не по недосмотру.
-        fillMode: template.fillMode,
-        ...(roles.get(template.id) ?? { pool: [], preference: {} }),
-      })),
+      templates: listActiveTemplates(db).map((template) => {
+        // Архивных не отдаём в UI: иначе любое переключение галочки активного
+        // сотрудника возвращает id архивного и падает 400. В БД строки остаются,
+        // чтобы восстановление сотрудника вернуло его пул.
+        const raw = roles.get(template.id);
+        const pool = raw ? raw.pool.filter((id) => activeIds.has(id)) : [];
+        const preference: Record<number, number> = {};
+        if (raw) {
+          for (const [id, weight] of Object.entries(raw.preference)) {
+            if (activeIds.has(Number(id))) preference[Number(id)] = weight;
+          }
+        }
+        return {
+          templateId: template.id,
+          name: template.name,
+          category: template.category,
+          accent: template.accent,
+          checklistIds: byTemplate.get(template.id) ?? [],
+          sendReminder: template.sendReminder,
+          reminderText: template.reminderText,
+          // Числами, а не строкой: по норме считают нехватку дня оба фронта, и
+          // разбор строки на каждом экране был бы третьей копией правила.
+          coverage: parseCoverage(template.coverage),
+          // Сводка недели называет виды без нормы, и вид «все оставшиеся» в неё
+          // попадать не должен: числа у него нет по смыслу, а не по недосмотру.
+          fillMode: template.fillMode,
+          pool,
+          preference,
+        };
+      }),
     });
   });
 
@@ -2266,7 +2332,9 @@ export function createApp(deps: AppDeps): Hono<Env> {
     // began before the window still covers its days inside it.
     // Read live on every call: an admin pressing «Знаю про дату» shows up at the next badge refresh.
     const days = eachDayIso(from, to);
-    const week = weekShortfall(listShiftsOverlapping(db, from, to), templates, days, loadCalendar(db, from, to), acknowledgedCoverageDates(db, days));
+    const activeIds = new Set(listActive(db).map((e) => e.id));
+    const visibleShifts = listShiftsOverlapping(db, from, to).filter((s) => s.employeeId == null || activeIds.has(s.employeeId));
+    const week = weekShortfall(visibleShifts, templates, days, loadCalendar(db, from, to), acknowledgedCoverageDates(db, days));
     const body: AdminShortfall = { total: week.total, firstDate: week.days[0]?.date ?? null };
     return c.json(body);
   });
@@ -2937,7 +3005,20 @@ export function createApp(deps: AppDeps): Hono<Env> {
           span,
         }),
       );
-      const { expiredSwaps, ...summary } = importResult;
+      const { expiredSwaps, cancelledHandovers, closedApprovals, ...summary } = importResult;
+      if (bot) {
+        const actorName = nameOfDb(db, c.get("auth").employeeId) ?? "админ";
+        for (const approval of closedApprovals) {
+          const text = `${approvalTextFor(db, approval.shift)}\n\n🗑 Запись перезаписал импорт ростера (${actorName})`;
+          for (const msg of approval.messages) {
+            await bot.api.editMessageText(msg.chatId, msg.messageId, text).catch(() => {});
+          }
+        }
+      }
+      if (cancelledHandovers.length > 0) {
+        const approvalDeps = sickApprovalDeps(bot ?? null, db, config);
+        await notifyCancelledHandovers(approvalDeps, cancelledHandovers, { byAdmin: true });
+      }
       for (const payload of expiredSwaps) {
         recordAudit(db, "swap_expired", c.get("auth").employeeId, payload);
         if (!bot) continue;

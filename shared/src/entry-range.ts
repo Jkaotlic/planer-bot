@@ -111,7 +111,15 @@ export function planEntryRange(input: EntryRangeInput): EntryRangePlan & { repla
   const replaceAll = input.replaceAbsences === true;
   const replaceOn = (date: string) => replaceAll || (input.replaceAbsenceDays?.has(date) ?? false);
   if (to < from) return { days: [], rewritten: [], replacedAbsence: [], skipped: [] };
-  if (isAbsence(category)) return { days: [from], rewritten: [], replacedAbsence: [], skipped: [] };
+  if (isAbsence(category)) {
+    const blocked = eachDayIso(from, to).filter(
+      (d) => (occupied?.[d] === "absence" || occupied?.[d] === "absence_and_work") && !replaceOn(d),
+    );
+    if (blocked.length > 0) {
+      return { days: [], rewritten: [], replacedAbsence: [], skipped: blocked.map((date) => ({ date, reason: "busy" as const })) };
+    }
+    return { days: [from], rewritten: [], replacedAbsence: [], skipped: [] };
+  }
 
   const days: string[] = [];
   const rewritten: string[] = [];

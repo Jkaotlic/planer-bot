@@ -61,7 +61,7 @@ describe("planEntryRange", () => {
 
   // Отсутствие в базе живёт одной записью с `endDate` — дробить его по дням
   // значило бы тридцать строк вместо одной и тридцать клеток вместо полосы.
-  it("отсутствие отдаёт одним днём — записывать его будут диапазоном", () => {
+  it("отсутствие отдаёт одним днём поверх работы, но блокируется поверх другого отсутствия", () => {
     const plan = planEntryRange({
       from: MON, to: SUN, category: "vacation", includeWeekends: false,
       mode: "fill", occupied: { "2026-08-25": "work" },
@@ -69,6 +69,14 @@ describe("planEntryRange", () => {
     });
     expect(plan.days).toEqual([MON]);
     expect(plan.skipped).toEqual([]);
+
+    const blocked = planEntryRange({
+      from: MON, to: SUN, category: "vacation", includeWeekends: false,
+      mode: "fill", occupied: { "2026-08-25": "absence" },
+      calendar: EMPTY_CALENDAR,
+    });
+    expect(blocked.days).toEqual([]);
+    expect(blocked.skipped).toEqual([{ date: "2026-08-25", reason: "busy" }]);
   });
 
   it("перевёрнутый диапазон пуст, а не бесконечен", () => {

@@ -1,4 +1,4 @@
-import { SICK_LEAVE_PENDING_OUTLINE } from "@planer/shared";
+import { dayOffLabel, SICK_LEAVE_PENDING_OUTLINE, type CalendarDayDto } from "@planer/shared";
 import type { TodayGroup, TodayModel } from "../../lib/team-schedule";
 import { categoryPaletteForTheme } from "../../categories";
 import { initialsOf, personPalette } from "../../lib/people";
@@ -6,14 +6,25 @@ import { initialsOf, personPalette } from "../../lib/people";
 export function TeamTodayView({
   model,
   isDark,
+  date,
+  calendar,
 }: {
   model: TodayModel;
   isDark: boolean;
+  date?: string;
+  calendar?: readonly CalendarDayDto[];
 }) {
   const empty = model.groups.length === 0 && model.noTimeGroups.length === 0;
+  const dayInfo = date && calendar ? calendar.find((d) => d.date === date) : undefined;
+  const specialLabel = date && dayInfo ? dayOffLabel(date, dayInfo.kind, dayInfo.note) : null;
 
   return (
     <>
+      {specialLabel && (
+        <div className="team-special-day" role="status">
+          {specialLabel}
+        </div>
+      )}
       <div className="team-summary" aria-label="Итоги дня">
         <span>
           <b>{model.workingCount}</b> На работе

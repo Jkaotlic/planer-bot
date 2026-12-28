@@ -120,10 +120,10 @@ export function wakeTime(start: string, prepBufferMin: number): string {
  * 2026-08-26). Подстановка `{подъём}` осталась — кто захочет, впишет её в свой
  * текст сам.
  *
- * `what` — название вида смены, и оно нужно только дневной формулировке. У
- * ранней, утренней, вечерней и ночной слово о смене уже есть в тексте, а вот
- * дневное письмо про дежурство без него слово в слово совпадало бы с письмом
- * про обычную смену — и человек не понял бы, что завтра он дежурный.
+ * `what` — название вида смены (например, «Дежурство с 07:00»), а `until` —
+ * конец непрерывного отрезка. Для дежурств и мероприятий они важнее общих
+ * слов «ранняя/утренняя смена»: иначе пятидневное «Дежурство с 07:00» теряло
+ * и название, и срок по пятницу, а затем молчало со вторника по пятницу.
  */
 export function buildReminderText(p: {
   name: string;
@@ -138,6 +138,12 @@ export function buildReminderText(p: {
 }): string {
   const { name, kind, timeRange, what, until, coworkers, eveningCoworkers } = p;
   function baseText(): string {
+    if (what && until) {
+      return `👋 Привет, ${name}! С завтрашнего дня и по ${formatDayMonth(until)} у тебя «${what}» — ${timeRange}. Хорошей недели, ты справишься 🍀`;
+    }
+    if (what) {
+      return `👋 Привет, ${name}! Завтра у тебя «${what}» — ${timeRange}. Хорошего дня и лёгкой смены 🍀`;
+    }
     switch (kind) {
       case "early":
         return `🌄 Привет, ${name}! Завтра ранняя смена — ${timeRange}. Вставать совсем рано, так что ложись сегодня пораньше. Тёплого утра и лёгкой смены ☕`;
@@ -149,14 +155,6 @@ export function buildReminderText(p: {
         return `🌇 Привет, ${name}! Завтра вечерняя смена — ${timeRange}. Утро в твоём распоряжении, высыпайся вволю. До встречи вечером 💛`;
       case "day":
       default:
-        if (what && until) {
-          // «Завтра дежурство» про пятидневный отрезок — неправда, по которой
-          // человек спланирует только понедельник.
-          return `👋 Привет, ${name}! С завтрашнего дня и по ${formatDayMonth(until)} у тебя «${what}» — ${timeRange}. Хорошей недели, ты справишься 🍀`;
-        }
-        if (what) {
-          return `👋 Привет, ${name}! Завтра у тебя «${what}» — ${timeRange}. Хорошего дня и лёгкой смены 🍀`;
-        }
         return `👋 Привет, ${name}! Напоминаем: завтра смена — ${timeRange}. Хорошего дня и лёгкой смены 🍀`;
     }
   }
@@ -186,8 +184,10 @@ export function buildReminderText(p: {
  * Коротко и без «ложись пораньше»: оно может прийти в два часа ночи или в семь
  * утра, и совет про вечер в нём был бы про вечер, который уже прошёл.
  */
-export function buildCatchUpText(p: { name: string; timeRange: string; location?: string | null }): string {
-  const text = `⏰ Привет, ${p.name}! Сегодня смена — ${p.timeRange}.`;
+export function buildCatchUpText(p: { name: string; timeRange: string; location?: string | null; what?: string }): string {
+  const text = p.what
+    ? `⏰ Привет, ${p.name}! Сегодня у тебя «${p.what}» — ${p.timeRange}.`
+    : `⏰ Привет, ${p.name}! Сегодня смена — ${p.timeRange}.`;
   const loc = p.location?.trim();
   return loc ? `${text}\n📍 ${loc}` : text;
 }

@@ -1675,7 +1675,7 @@ button {
 .kind-people-head,
 .kind-person {
   display: grid;
-  grid-template-columns: 1fr 84px 84px;
+  grid-template-columns: 1fr 84px;
   align-items: center;
   gap: 8px;
 }

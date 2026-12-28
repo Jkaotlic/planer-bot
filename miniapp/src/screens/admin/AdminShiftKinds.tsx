@@ -4,7 +4,6 @@ import {
   filterPeople,
   rolesOfPerson,
   toggleAllowed,
-  togglePreference,
   type PersonKindRole,
 } from "@planer/shared";
 import { Placeholder, Spinner } from "@telegram-apps/telegram-ui";
@@ -24,9 +23,7 @@ import { ActionButton, Card, CheckRow, Group, Hint } from "../../ui";
 export function personSummary(roles: readonly PersonKindRole[]): string {
   if (roles.length === 0) return "видов смен пока нет";
   const allowed = roles.filter((role) => role.allowed).length;
-  const preferred = roles.filter((role) => role.preferred).length;
-  const head = allowed === roles.length ? `допущен ко всем (${roles.length})` : `допущен к ${allowed} из ${roles.length}`;
-  return preferred > 0 ? `${head} · любит: ${preferred}` : head;
+  return allowed === roles.length ? `допущен ко всем (${roles.length})` : `допущен к ${allowed} из ${roles.length}`;
 }
 
 /**
@@ -119,10 +116,6 @@ export function AdminShiftKinds({
     await save(kind, { pool }, employeeId);
   }
 
-  async function togglePreferredFor(kind: TemplateRolesView, employeeId: number) {
-    await save(kind, { preference: togglePreference(kind.preference, employeeId) }, employeeId);
-  }
-
   const back = (
     <div style={{ alignSelf: "flex-start" }}>
       <ActionButton kind="quiet" onClick={onClose}>
@@ -169,7 +162,7 @@ export function AdminShiftKinds({
         <Card>
           <Hint>
             Галочка «допущен» стоит у всех, пока у вида смены никого не отметили: пустой список значит «могут все».
-            Снимешь первую — список зафиксируется по остальным. «Любит» не перебивает очередь, а решает ничью.
+            Снимешь первую — список зафиксируется по остальным.
           </Hint>
         </Card>
 
@@ -187,7 +180,6 @@ export function AdminShiftKinds({
             error={errors.get(employee.id)}
             onToggleOpen={() => setOpenId((current) => (current === employee.id ? null : employee.id))}
             onToggleAllowed={(kind) => void toggleAllowedFor(kind, employee.id)}
-            onTogglePreferred={(kind) => void togglePreferredFor(kind, employee.id)}
           />
         ))}
 
@@ -210,7 +202,6 @@ function PersonCard({
   error,
   onToggleOpen,
   onToggleAllowed,
-  onTogglePreferred,
 }: {
   employee: Employee;
   kinds: readonly TemplateRolesView[];
@@ -220,7 +211,6 @@ function PersonCard({
   error?: string;
   onToggleOpen: () => void;
   onToggleAllowed: (kind: TemplateRolesView) => void;
-  onTogglePreferred: (kind: TemplateRolesView) => void;
 }) {
   const colours = personPalette(employee.id);
   const roles = rolesOfPerson(kinds, employee.id);
@@ -267,7 +257,6 @@ function PersonCard({
               employeeName={employee.displayName}
               busy={busy}
               onToggleAllowed={() => onToggleAllowed(kind)}
-              onTogglePreferred={() => onTogglePreferred(kind)}
             />
           ))}
         </div>
@@ -289,14 +278,12 @@ function KindRow({
   employeeName,
   busy,
   onToggleAllowed,
-  onTogglePreferred,
 }: {
   kind: TemplateRolesView;
   role: PersonKindRole;
   employeeName: string;
   busy: boolean;
   onToggleAllowed: () => void;
-  onTogglePreferred: () => void;
 }) {
   const palette = useEntryPalette({ templateId: kind.templateId, category: kind.category }, [
     { id: kind.templateId, accent: kind.accent },
@@ -319,24 +306,13 @@ function KindRow({
         </span>
         <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{kind.name}</span>
       </span>
-      {/* Подпись у каждой галочки своя («Допущен»/«Любит»), а не шапка таблицы:
-          строка узкая, и колонки с шапкой над ними на телефоне разъезжались. */}
-      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
-        <CheckRow
-          checked={role.allowed}
-          disabled={busy}
-          aria-label={`${employeeName}: допущен к «${kind.name}»`}
-          label="Допущен"
-          onChange={onToggleAllowed}
-        />
-        <CheckRow
-          checked={role.preferred}
-          disabled={busy}
-          aria-label={`${employeeName}: любит «${kind.name}»`}
-          label="Любит"
-          onChange={onTogglePreferred}
-        />
-      </div>
+      <CheckRow
+        checked={role.allowed}
+        disabled={busy}
+        aria-label={`${employeeName}: допущен к «${kind.name}»`}
+        label="Допущен"
+        onChange={onToggleAllowed}
+      />
     </div>
   );
 }

@@ -25,6 +25,7 @@ function calendarUrl(config: Config, token: string): string {
  *  если нет ни того ни другого — подпись категории. Тот же порядок, каким
  *  читает эту тройку `week-model.ts` при разборе клетки для фронта. */
 function summaryFor(templates: ReadonlyMap<number, { name: string }>, shift: Shift): string {
+  if (shift.unrecognisedCode) return `? «${shift.unrecognisedCode}»`;
   const template = shift.templateId != null ? templates.get(shift.templateId) : undefined;
   return template?.name ?? shift.title ?? categoryLabel(shift.category);
 }

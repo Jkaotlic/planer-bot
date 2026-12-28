@@ -108,7 +108,7 @@ describe("FillWeekPanel (консоль)", () => {
     const { el } = await mount();
 
     await act(async () => buttonWith(el, "Иванова Анна").click());
-    await choose(selectFor(el, "Все будни одним вариантом"), "p:2");
+    await choose(selectFor(el, "Все рабочие дни недели"), "p:2");
     await act(async () => buttonWith(el, "Заполнить (4)").click());
     await settle();
 

@@ -216,7 +216,7 @@ function coworkerNamesFor(db: Db, shift: { date: string; kind: ReminderKind; emp
     if (reminderKind({ start: other.start, end: other.end }) !== shift.kind) continue;
     if (isNonShiftKind(other, other.templateId == null ? undefined : templates.get(other.templateId))) continue;
     const person = people.get(other.employeeId);
-    if (!person) continue;
+    if (!person?.isActive) continue;
     seen.add(other.employeeId);
     names.push(person.displayName);
   }
@@ -233,9 +233,14 @@ function coworkerNamesFor(db: Db, shift: { date: string; kind: ReminderKind; emp
  */
 function runOf(db: Db, shift: Shift, template: ShiftTemplate | undefined) {
   if (!template || template.category === "shift" || shift.employeeId == null || shift.templateId == null) return undefined;
+  const from = prevDate(shift.date);
   const until = addDaysIso(shift.date, MAX_DUTY_RUN_DAYS);
-  const held = listDatesHolding(db, shift.employeeId, shift.templateId, prevDate(shift.date), until);
-  return dutyRun(new Set(held), shift.date);
+  const held = listDatesHolding(db, shift.employeeId, shift.templateId, from, until);
+  // День, в который человек отсутствовал (напр. больничный в понедельник), не
+  // должен считаться началом уже сообщённого отрезка и гасить напоминания Вт–Пт.
+  const allInWindow = listEmployeeShiftsOverlapping(db, shift.employeeId, from, until);
+  const activeHeld = held.filter((d) => !isAbsentOn(allInWindow, shift.employeeId!, d));
+  return dutyRun(new Set(activeHeld), shift.date);
 }
 
 function prepareReminder(db: Db, shiftId: number, pass: ReminderPass) {
@@ -265,12 +270,12 @@ function prepareReminder(db: Db, shiftId: number, pass: ReminderPass) {
   // В приветствии используем имя, которым человек представился в Telegram.
   const name = addressOf(owner);
   const timeRange = `${start}–${end}`;
+  const what = template && template.category !== "shift" ? template.name : undefined;
   let text: string;
   if (pass.mode === "catchUp") {
-    text = buildCatchUpText({ name, timeRange, location });
+    text = buildCatchUpText({ name, timeRange, location, what });
   } else {
     const kind = reminderKind({ start, end });
-    const what = template && template.category !== "shift" ? template.name : undefined;
     const until = run && run.lastDate !== shift.date ? run.lastDate : undefined;
     // Ночному показываем и вечерних коллег: он застанет их в начале смены.
     // Раннее дежурство по часам похоже на раннюю смену, но коллеги из
@@ -303,7 +308,13 @@ function prepareReminder(db: Db, shiftId: number, pass: ReminderPass) {
     owner,
     telegramUserId: owner.telegramUserId,
     text: clampTelegramText(text, () => "Подробности — в графике."),
-    widget: { date: shift.date, start, timeRange, location },
+    widget: {
+      date: shift.date,
+      start,
+      timeRange,
+      location,
+      heading: what ? `Завтра: ${what}` : shift.category === "weekend_work" ? "Завтра выход в выходной" : "Завтра смена",
+    },
   };
 }
 

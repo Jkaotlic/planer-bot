@@ -949,7 +949,7 @@ function EntryForm({ employees, templates, existing, defaultDate, calendar, onCa
       setFormError("«По» не может быть раньше, чем «с»");
       return;
     }
-    if (viaRange && plan.days.length === 0) {
+    if (viaRange && plan.days.length === 0 && category !== "weekend_work") {
       setFormError("В этом диапазоне не остаётся ни одного дня");
       return;
     }
@@ -1156,7 +1156,7 @@ export interface FillWeekPanelProps {
  * которой больше нет, — это не подсказка.
  */
 export function FillWeekPanel({ employees, templates, weekDates, calendar, onCancel, onFilled }: FillWeekPanelProps) {
-  const [employeeId, setEmployeeId] = useState<number>(employees[0]?.id ?? 0);
+  const [employeeId, setEmployeeId] = useState<number>(0);
   /** Per-day choice, encoded: "" = выходной, "p:<id>" = preset, "c:<category>" = a
    * category that has no preset (отпуск/больничный/командировка/…). Same option set
    * as the single-entry form, so both surfaces offer identical choices. */
@@ -1257,7 +1257,7 @@ export function FillWeekPanel({ employees, templates, weekDates, calendar, onCan
         note={(e) => (!takesPartInAssignment(e) ? "· вне назначений" : null)}
       />
 
-      <SelectField stretched label="Все будни одним вариантом (Сб/Вс не трогаем)" value="" onChange={setWholeWeek}>
+      <SelectField stretched label="Все рабочие дни недели (с учётом праздников и рабочих суббот)" value="" onChange={setWholeWeek}>
         <option value="">— по дням —</option>
         {templates.map((t) => (
           <option key={t.id} value={`p:${t.id}`}>
