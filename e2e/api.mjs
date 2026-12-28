@@ -474,19 +474,20 @@ export async function apiScenarios() {
       const { poll: current } = ok(await j("GET", `/api/polls/${poll.id}`, { token: w2 }));
       return current.telegram.votedCount === 1;
     }), "голос не отозван");
-    // Ручное закрытие фиксирует выбор, который приложение уже успело получить.
+    // Ручное закрытие сначала зовёт stopPoll, чтобы до заморозки итога учесть
+    // реальный голос из Telegram, даже если poll_answer не успел долететь.
     tg.voteNative(W2.id, "Марк", second.pollId, [1], false);
     ok(await j("POST", `/api/polls/${poll.id}/close`, { token: w1, body: {} }));
     assert(await until(() => ballots.every((ballot) => tg.calls.some((call) =>
       call.method === "stopPoll" && call.body.chat_id === ballot.body.chat_id && call.body.message_id === ballot.messageId
     ))), "не все карточки остановлены");
     const closed = ok(await j("GET", `/api/polls/${poll.id}`, { token: w2 })).poll;
-    assert(closed.telegram.myOptionIds.join(",") === "2", "ручное закрытие учло голос, неизвестный приложению");
-    assert(tg.sentTo(W2.id).some((call) => call.body.text.includes(question) && call.body.text.includes("Музей — 1")), "рассылка не зафиксировала итог ручного закрытия");
+    assert(closed.telegram.myOptionIds.join(",") === "1", "ручное закрытие не учло свежий голос из stopPoll");
+    assert(tg.sentTo(W2.id).some((call) => call.body.text.includes(question) && call.body.text.includes("Парк — 1")), "рассылка не зафиксировала итог из stopPoll");
   });
   await check("планировщик досылает личный опрос после 429 до короткого дедлайна", async () => {
     const question = "Когда пьём чай?";
-    const closesTime = new Date(Date.now() + 90_000 + 3 * 3600e3).toISOString().slice(11, 16);
+    const closesTime = new Date(Date.now() + 120_000 + 3 * 3600e3).toISOString().slice(11, 16);
     tg.rateLimitNextPollFor.set(W2.id, 1);
     const result = ok(await j("POST", "/api/polls", {
       token: w1,
