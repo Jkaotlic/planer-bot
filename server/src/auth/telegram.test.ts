@@ -51,4 +51,10 @@ describe("validateInitData", () => {
     const pastDay = NOW + INIT_DATA_MAX_AGE_SEC + 1;
     expect(() => validateInitData(initDataFor(), BOT, { nowSec: pastDay })).toThrow(/expired/);
   });
+
+  it("отвергает не-hex хвост в hash, даже если первые 64 символа валидны", () => {
+    const params = new URLSearchParams(initDataFor());
+    params.set("hash", `${params.get("hash")}zz`);
+    expect(() => validateInitData(params.toString(), BOT, { nowSec: NOW })).toThrow("initData: bad signature");
+  });
 });

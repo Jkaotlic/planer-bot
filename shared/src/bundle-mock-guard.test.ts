@@ -16,6 +16,10 @@ describe("маркеры DEV-мока в собранном JS", () => {
     expect(mockLeaks('throw Error(`Заказ не найден.`)')).toEqual(["Заказ не найден"]);
     expect(mockLeaks('name:`Шаурма`')).toEqual(["Шаурм"]);
     expect(mockLeaks('displayName:`Аня Смирнова`, `Работник не найден`')).toEqual(["Работник не найден", "Аня Смирнова"]);
+    expect(mockLeaks('username:`ivan_ivanov`, sig:`mocked-signature-not-for-verification`')).toEqual([
+      "ivan_ivanov",
+      "mocked-signature-not-for-verification",
+    ]);
   });
 
   it("чистый код — пусто", async () => {

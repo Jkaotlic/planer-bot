@@ -6,7 +6,7 @@ import type { Db } from "../../db/client";
 import type { Shift } from "../../db/schema";
 import { getEmployeeById, getByCalendarToken, setCalendarToken } from "../../repo/employees";
 import { listEmployeeShiftsOverlapping } from "../../repo/shifts";
-import { getTemplate } from "../../repo/templates";
+import { templatesByIds } from "../../repo/templates";
 import { buildIcs, type IcsEntry } from "../../calendar/ics";
 import { teamNow } from "../../util/team-time";
 import { rateLimiter } from "../rate-limit";
@@ -24,19 +24,19 @@ function calendarUrl(config: Config, token: string): string {
 /** Как это назвал бы человек, глядя в сетку: вид смены, свой заголовок, а
  *  если нет ни того ни другого — подпись категории. Тот же порядок, каким
  *  читает эту тройку `week-model.ts` при разборе клетки для фронта. */
-function summaryFor(db: Db, shift: Shift): string {
-  const template = shift.templateId != null ? getTemplate(db, shift.templateId) : undefined;
+function summaryFor(templates: ReadonlyMap<number, { name: string }>, shift: Shift): string {
+  const template = shift.templateId != null ? templates.get(shift.templateId) : undefined;
   return template?.name ?? shift.title ?? categoryLabel(shift.category);
 }
 
-function toIcsEntry(db: Db, shift: Shift): IcsEntry {
+function toIcsEntry(templates: ReadonlyMap<number, { name: string }>, shift: Shift): IcsEntry {
   return {
     id: shift.id,
     date: shift.date,
     endDate: shift.endDate,
     start: shift.start,
     end: shift.end,
-    summary: summaryFor(db, shift),
+    summary: summaryFor(templates, shift),
     location: shift.location,
     updatedAtMs: shift.updatedAt.getTime(),
   };
@@ -96,10 +96,15 @@ export function createCalendarRoutes(deps: { db: Db; config: Config }): Hono<Env
     const { date: today } = teamNow(config.teamTz);
     const from = addDaysIso(today, -WINDOW_PAST_DAYS);
     const to = addDaysIso(today, WINDOW_FUTURE_DAYS);
-    const entries = listEmployeeShiftsOverlapping(db, employee.id, from, to).map((shift) => toIcsEntry(db, shift));
+    const shifts = listEmployeeShiftsOverlapping(db, employee.id, from, to);
+    const templates = templatesByIds(db, shifts.map((shift) => shift.templateId).filter((id): id is number => id != null));
+    const entries = shifts.map((shift) => toIcsEntry(templates, shift));
 
     const ics = buildIcs(entries, { tz: config.teamTz, nowMs: Date.now(), calName: "Мои смены" });
     c.header("Content-Type", "text/calendar; charset=utf-8");
+    // Ссылка несёт секретный токен и личные смены/больничные: не даём
+    // общим прокси кэшировать ответ и отдавать старый график после правок.
+    c.header("Cache-Control", "private, no-store");
     return c.body(ics);
   });
 

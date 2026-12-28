@@ -96,4 +96,19 @@ describe("collection:close — кнопка «Собрали, закрыть»",
 
     expect(api.answers.join(" ")).toMatch(/удал/i);
   });
+
+  it("не даёт админу-имениннику закрыть сбор на самого себя", async () => {
+    const { db, bot, admin } = stage();
+    const own = createCustomCollection(db, {
+      title: "Подарок Ане", employeeId: admin.id, eventDate: null, deadline: null,
+      amountPerPerson: null, totalGoal: null, collectUrl: null, messageText: null, scheduledSendOn: null, recipientGroupId: null,
+    });
+    const api = recordApi(bot);
+
+    await tap(bot, 111, `collection:close:${own.id}`);
+
+    expect(getCollection(db, own.id)!.closedAt).toBeNull();
+    expect(listRecentAudit(db, 5).filter((e) => e.type === "collection_closed")).toHaveLength(0);
+    expect(api.answers.join(" ")).toMatch(/не найден|удал/i);
+  });
 });

@@ -62,6 +62,8 @@ export function validateInitData(
   const params = new URLSearchParams(initData);
   const hash = params.get("hash");
   if (!hash) throw new Error("initData: missing hash");
+  // `Buffer.from(hex, "hex")` молча отбрасывает не-hex хвост — сверяем формат явно.
+  if (!/^[0-9a-f]{64}$/i.test(hash)) throw new Error("initData: bad signature");
   params.delete("hash");
 
   const expected = createHmac("sha256", secretKey(botToken)).update(dataCheckString(params)).digest("hex");

@@ -68,7 +68,15 @@ const RUNTIME = [
  * +17–23 КБ мёртвого кода и сид команды в боевом бандле (замер 2026-10-06, мок
  * еды: «Шаурма…» лежала в client-*.js). Новый мок с новой строкой — добавить сюда.
  */
-export const MOCK_MARKERS = ["Шаурм", "Работник не найден", "Заказ не найден", "Опрос не найден", "Аня Смирнова"];
+export const MOCK_MARKERS = [
+  "Шаурм",
+  "Работник не найден",
+  "Заказ не найден",
+  "Опрос не найден",
+  "Аня Смирнова",
+  "ivan_ivanov",
+  "mocked-signature-not-for-verification",
+];
 
 export function mockLeaks(code) {
   return MOCK_MARKERS.filter((marker) => code.includes(marker));

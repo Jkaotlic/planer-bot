@@ -567,4 +567,40 @@ describe("кнопки под подтверждением", () => {
 
     expect(api.sent.some((m) => m.chat_id === 555)).toBe(false);
   });
+
+  it("смена и выключение автоотправки молчат админу-имениннику, но пишут третьему админу", async () => {
+    const { db, bot, api } = stage();
+    const mark = person(db, "Марк", 1, birthDateIn(7), true);
+    person(db, "Игорь", 222, null, true);
+    person(db, "Аня", 444, null, true);
+    await say(bot, 222, "https://example.com/sbor");
+    await tap(bot, 222, `collection:link:${mark}`);
+    const round = upcomingBirthdays(db, TODAY).find((b) => b.displayName === "Марк")!.campaign!;
+    const before = api.sent.length;
+
+    await tap(bot, 222, `collection:autoday:${round.id}:1`);
+    await tap(bot, 222, `collection:autooff:${round.id}`);
+
+    const after = api.sent.slice(before);
+    expect(after.filter((m) => m.chat_id === 1)).toHaveLength(0);
+    expect(after.filter((m) => m.chat_id === 444 && m.text.includes("Автоотправка"))).toHaveLength(2);
+  });
+
+  it("админу-имениннику нельзя выключить или перенести сбор на самого себя", async () => {
+    const { db, bot, api } = stage();
+    const mark = person(db, "Марк", 1, birthDateIn(7), true);
+    person(db, "Игорь", 222, null, true);
+    await say(bot, 222, "https://example.com/sbor");
+    await tap(bot, 222, `collection:link:${mark}`);
+    const round = upcomingBirthdays(db, TODAY).find((b) => b.displayName === "Марк")!.campaign!;
+    const beforeDay = getCollection(db, round.id)!.autoSendOn;
+
+    await tap(bot, 1, `collection:autoday:${round.id}:1`);
+    expect(getCollection(db, round.id)!.autoSendOn).toBe(beforeDay);
+    expect(api.answers.at(-1)).toBe("Сбор не найден");
+
+    await tap(bot, 1, `collection:autooff:${round.id}`);
+    expect(getCollection(db, round.id)!.autoSendOn).toBe(beforeDay);
+    expect(api.answers.at(-1)).toBe("Сбор не найден");
+  });
 });

@@ -441,9 +441,13 @@ export async function notifyAdmins(
     attachment?: { fromChatId: number; messageId: number };
     /** Кому не писать — тому, кто сам это сделал: он и так знает. */
     exceptEmployeeId?: number;
+    /** Кому ещё не писать — например, админу-имениннику про его же сбор. */
+    exceptEmployeeIds?: readonly number[];
   } = {},
 ): Promise<AdminReach> {
-  const { attachment, exceptEmployeeId } = opts;
+  const { attachment, exceptEmployeeId, exceptEmployeeIds } = opts;
+  const skip = new Set<number>(exceptEmployeeIds);
+  if (exceptEmployeeId != null) skip.add(exceptEmployeeId);
   const reach: AdminReach = { attempted: 0, delivered: 0 };
   // Кнопка едет с каждым выключаемым письмом по причине, уже записанной у
   // `notifyReminder`: за настройкой, о существовании которой не знаешь, не ходят.
@@ -459,7 +463,7 @@ export async function notifyAdmins(
   kb.text("🔕 Не писать мне про это", `notice:mute:${kind}`);
   for (const admin of listAdmins(db)) {
     if (admin.telegramUserId == null) continue;
-    if (admin.id === exceptEmployeeId) continue;
+    if (skip.has(admin.id)) continue;
     // Единственное место на весь проект, где эта проверка делается. Если она
     // понадобится где-то ещё — значит, письмо шлют мимо `notifyAdmins`, и чинить
     // надо это, а не копировать условие.

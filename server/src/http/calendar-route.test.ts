@@ -102,6 +102,7 @@ describe("подписка на личный календарь", () => {
 
     expect(res.status).toBe(200);
     expect(res.headers.get("content-type")).toBe("text/calendar; charset=utf-8");
+    expect(res.headers.get("cache-control")).toBe("private, no-store");
     const body = await res.text();
     expect(body).toContain("Своя смена");
     expect(body).not.toContain("Смена Игоря");

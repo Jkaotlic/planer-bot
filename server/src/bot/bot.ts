@@ -1034,7 +1034,7 @@ export function createBot(deps: BotDeps): Bot {
     }
     const id = Number(ctx.match[1]);
     const collection = getCollection(db, id);
-    if (!collection) {
+    if (!collection || collection.employeeId === who.me.id) {
       await ctx.answerCallbackQuery({ text: "Сбор удалён" });
       return;
     }
@@ -1074,7 +1074,7 @@ export function createBot(deps: BotDeps): Bot {
     }
     const id = Number(ctx.match[1]);
     const collection = getCollection(db, id);
-    if (!collection) {
+    if (!collection || collection.employeeId === who.me.id) {
       await ctx.answerCallbackQuery({ text: "Сбор удалён" });
       return;
     }
@@ -1196,7 +1196,7 @@ export function createBot(deps: BotDeps): Bot {
       return;
     }
     const collection = getCollection(db, Number(ctx.match[1]));
-    if (!collection?.celebratedOn) {
+    if (!collection?.celebratedOn || collection.employeeId === who.me.id) {
       await ctx.answerCallbackQuery({ text: "Сбор не найден" });
       return;
     }
@@ -1233,7 +1233,8 @@ export function createBot(deps: BotDeps): Bot {
     });
     const who = getEmployeeById(db, actorId)?.displayName ?? "Админ";
     const change = autoSendOn ? `перенесена на ${formatDayMonth(autoSendOn)}` : "выключена";
-    await notifyAdmins(bot, db, "celebrations", `💰 Автоотправка сбора «${what}» ${change} — ${who}.`, undefined, { exceptEmployeeId: actorId });
+    const exceptEmployeeIds = [actorId, ...(collection.employeeId != null ? [collection.employeeId] : [])];
+    await notifyAdmins(bot, db, "celebrations", `💰 Автоотправка сбора «${what}» ${change} — ${who}.`, undefined, { exceptEmployeeIds });
   }
 
   bot.callbackQuery(/^collection:autooff:(\d+)$/, async (ctx) => {
@@ -1243,7 +1244,7 @@ export function createBot(deps: BotDeps): Bot {
       return;
     }
     const collection = getCollection(db, Number(ctx.match[1]));
-    if (!collection) {
+    if (!collection || collection.employeeId === who.me.id) {
       await ctx.answerCallbackQuery({ text: "Сбор не найден" });
       return;
     }
