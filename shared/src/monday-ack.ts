@@ -41,6 +41,22 @@ export function shiftAckSignature(shift: { date: string; start: string; end: str
 }
 
 /**
+ * Короткий отпечаток `signature` для `callback_data` (лимит Telegram — 64 байта).
+ *
+ * Без него нажатие на старое пятничное письмо (Утро) после переноса смены на
+ * Ночь молча подтверждало новую версию смены.
+ */
+export function shiftAckToken(signature: string): string {
+  // FNV-1a 32-bit вместо node:crypto: shared импортируют оба браузерных фронта.
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < signature.length; i += 1) {
+    hash ^= signature.charCodeAt(i);
+    hash = Math.imul(hash, 0x01000193);
+  }
+  return (hash >>> 0).toString(16).padStart(8, "0");
+}
+
+/**
  * Подходит ли запись под подтверждение смен понедельника:
  * обычная смена (не дежурство, не выездное, не выходной, не отсутствие) в
  * понедельник, с часами, для которой включено напоминание и это не «День».

@@ -301,15 +301,15 @@ export async function notifyReminder(
  * Клавиатура подтверждения смены понедельника: без кнопки 🔕 — это рабочее
  * подтверждение, которое приходит независимо от `remindersEnabled`.
  */
-export function mondayShiftAckKeyboard(shiftId: number, appUrl?: string): InlineKeyboard {
-  const kb = new InlineKeyboard().text("✅ Я знаю о смене", `shift:ack:${shiftId}`);
+export function mondayShiftAckKeyboard(shiftId: number, token: string, appUrl?: string): InlineKeyboard {
+  const kb = new InlineKeyboard().text("✅ Я знаю о смене", `shift:ack:${shiftId}:${token}`);
   if (appUrl) kb.row().webApp("📋 Мои смены", appUrl);
   return kb;
 }
 
 /** Та же клавиатура после нажатия: повторный тап на любом письме лишь подтвердит факт. */
-export function mondayShiftAckDoneKeyboard(shiftId: number, appUrl?: string): InlineKeyboard {
-  const kb = new InlineKeyboard().text("✓ Знаю о смене", `shift:ack:${shiftId}`);
+export function mondayShiftAckDoneKeyboard(shiftId: number, token: string, appUrl?: string): InlineKeyboard {
+  const kb = new InlineKeyboard().text("✓ Знаю о смене", `shift:ack:${shiftId}:${token}`);
   if (appUrl) kb.row().webApp("📋 Мои смены", appUrl);
   return kb;
 }
@@ -319,12 +319,13 @@ export async function notifyMondayShiftAck(
   bot: Bot,
   telegramUserId: number,
   shiftId: number,
+  token: string,
   text: string,
   appUrl?: string,
 ): Promise<{ ok: true; messageId: number } | Extract<SendOutcome, { ok: false }>> {
   try {
     const message = await bot.api.sendMessage(telegramUserId, text, {
-      reply_markup: mondayShiftAckKeyboard(shiftId, appUrl),
+      reply_markup: mondayShiftAckKeyboard(shiftId, token, appUrl),
     });
     return { ok: true, messageId: message.message_id };
   } catch (err) {

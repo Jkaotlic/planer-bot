@@ -35,7 +35,7 @@ import { markShiftAcknowledged } from "../repo/shift-ack";
 import { installBlockedTracker, clearBotBlocked } from "./blocked-tracker";
 import { issueToken } from "../auth/jwt";
 import { teamNow } from "../util/team-time";
-import { addressOf, parseSavedQrStyle, addDaysIso, mondayOfIso, ADMIN_NOTICE_KINDS, ADMIN_NOTICE_LABELS, autoSendDateFor, autoSendLabel, canAnnounce, canAddOwnShifts, isCollectionOverdue, formatDayMonth, shiftAckSignature } from "@planer/shared";
+import { addressOf, parseSavedQrStyle, addDaysIso, mondayOfIso, ADMIN_NOTICE_KINDS, ADMIN_NOTICE_LABELS, autoSendDateFor, autoSendLabel, canAnnounce, canAddOwnShifts, isCollectionOverdue, formatDayMonth, shiftAckSignature, shiftAckToken } from "@planer/shared";
 import { buildWeekImage, type WeekImage } from "./week-image";
 import { buildQrImage } from "./qr-image";
 import { mainKeyboard, BTN_WEEK, BTN_MY_SHIFTS, BTN_MY_WEEK, BTN_SERVICES, LEGACY_BTN_FOOD, BTN_REMINDERS, BTN_ADMIN, BTN_BUG } from "./keyboard";
@@ -1662,16 +1662,18 @@ export function createBot(deps: BotDeps): Bot {
   /**
    * Подтверждение смены понедельника («Я знаю о смене»).
    *
-   * Привязано к `(shiftId, employeeId, signature)`, поэтому старое письмо после
-   * переназначения или удаления смены не ставит чужую отметку.
+   * Привязано к `(shiftId, employeeId, signature)` и короткому отпечатку в
+   * `callback_data`, поэтому старое письмо после переназначения, удаления или
+   * изменения времени/даты смены не подтверждает новую версию.
    */
-  bot.callbackQuery(/^shift:ack:(\d+)$/, async (ctx) => {
+  bot.callbackQuery(/^shift:ack:(\d+):([0-9a-f]{8})$/, async (ctx) => {
     const who = acting(ctx.from.id);
     if (!who.ok) {
       await ctx.answerCallbackQuery({ text: who.text });
       return;
     }
     const shiftId = Number(ctx.match[1]);
+    const token = ctx.match[2]!;
     const shift = getShift(db, shiftId);
     if (!shift || shift.employeeId !== who.me.id || shift.start == null || shift.end == null) {
       await safeAnswer(ctx, { text: "Эта смена больше не на тебе" }, "shift ack stale");
@@ -1679,6 +1681,11 @@ export function createBot(deps: BotDeps): Bot {
       return;
     }
     const signature = shiftAckSignature({ date: shift.date, start: shift.start, end: shift.end });
+    if (shiftAckToken(signature) !== token) {
+      await safeAnswer(ctx, { text: "Смена уже изменилась — дождись нового уведомления" }, "shift ack outdated");
+      await safeEdit(() => ctx.editMessageReplyMarkup());
+      return;
+    }
     const { newlyAcknowledged } = markShiftAcknowledged(db, shift.id, who.me.id, signature, new Date());
     if (newlyAcknowledged) {
       recordAudit(db, "shift_acknowledged", who.me.id, {
@@ -1695,7 +1702,7 @@ export function createBot(deps: BotDeps): Bot {
       { text: newlyAcknowledged ? "Отметил, больше не напоминаю ✓" : "Ты уже подтвердил(а) эту смену ✓" },
       "shift ack answer",
     );
-    await safeEdit(() => ctx.editMessageReplyMarkup({ reply_markup: mondayShiftAckDoneKeyboard(shift.id, appUrl) }));
+    await safeEdit(() => ctx.editMessageReplyMarkup({ reply_markup: mondayShiftAckDoneKeyboard(shift.id, token, appUrl) }));
   });
 
   /**

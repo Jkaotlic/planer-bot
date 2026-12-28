@@ -9,6 +9,7 @@ import {
   mondayAckTargetDate,
   reminderKind,
   shiftAckSignature,
+  shiftAckToken,
   shouldSendMondayAck,
   shouldSendMondayAckAdminReport,
   type MondayAckAdminReportItem,
@@ -141,7 +142,14 @@ export async function runMondayAckTick(
         () => "Подробности — в графике.",
       );
 
-      const outcome = await notifyMondayShiftAck(bot, fresh.owner.telegramUserId!, fresh.shift.id, text, appUrl);
+      const outcome = await notifyMondayShiftAck(
+        bot,
+        fresh.owner.telegramUserId!,
+        fresh.shift.id,
+        shiftAckToken(fresh.signature),
+        text,
+        appUrl,
+      );
       const stamp = new Date(readMs());
       if (outcome.ok) {
         recordShiftAckSent(db, fresh.shift.id, fresh.owner.id, fresh.signature, target.phase, stamp);
@@ -208,6 +216,8 @@ export async function runMondayAckTick(
     restoreMondayAckReportSent(db, previous);
     return sent;
   }
-  recordAudit(db, "shift_ack_admin_report", null, { mondayDate: reportMonday, missing: missing.length });
+  if (reach.delivered > 0) {
+    recordAudit(db, "shift_ack_admin_report", null, { mondayDate: reportMonday, missing: missing.length });
+  }
   return sent;
 }

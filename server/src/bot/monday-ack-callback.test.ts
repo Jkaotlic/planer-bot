@@ -6,7 +6,7 @@ import { createEmployee, linkTelegramAccount } from "../repo/employees";
 import { createShift, updateShift } from "../repo/shifts";
 import { queryAudit } from "../repo/audit";
 import { isShiftAcknowledged } from "../repo/shift-ack";
-import { describeAuditEvent, shiftAckSignature } from "@planer/shared";
+import { describeAuditEvent, shiftAckSignature, shiftAckToken } from "@planer/shared";
 import { testConfig } from "../test-config";
 import type { Db } from "../db/client";
 
@@ -40,14 +40,16 @@ const tap = (tgId: number, data: string, updateId = 1) => ({
   },
 });
 
-describe("callback shift:ack:<shiftId>", () => {
+describe("callback shift:ack:<shiftId>:<token>", () => {
+  const tokenFor = (date: string, start: string, end: string) => shiftAckToken(shiftAckSignature({ date, start, end }));
+
   it("фиксирует подтверждение хозяином смены, пишет аудит и меняет кнопку", async () => {
     const db = makeTestDb();
     const anya = worker(db, "Аня", 201);
     const shift = createShift(db, { date: MONDAY, start: "08:00", end: "17:00", category: "shift", employeeId: anya.id });
     const { bot, calls } = testBot(db);
 
-    await bot.handleUpdate(tap(201, `shift:ack:${shift.id}`, 1) as never);
+    await bot.handleUpdate(tap(201, `shift:ack:${shift.id}:${tokenFor(MONDAY, "08:00", "17:00")}`, 1) as never);
 
     expect(isShiftAcknowledged(db, shift.id, anya.id, shiftAckSignature({ date: MONDAY, start: "08:00", end: "17:00" }))).toBe(true);
     const rows = queryAudit(db, { types: ["shift_acknowledged"], limit: 20 }).rows;
@@ -63,9 +65,10 @@ describe("callback shift:ack:<shiftId>", () => {
     const anya = worker(db, "Аня", 202);
     const shift = createShift(db, { date: MONDAY, start: "08:00", end: "17:00", category: "shift", employeeId: anya.id });
     const { bot, calls } = testBot(db);
+    const data = `shift:ack:${shift.id}:${tokenFor(MONDAY, "08:00", "17:00")}`;
 
-    await bot.handleUpdate(tap(202, `shift:ack:${shift.id}`, 1) as never);
-    await bot.handleUpdate(tap(202, `shift:ack:${shift.id}`, 2) as never);
+    await bot.handleUpdate(tap(202, data, 1) as never);
+    await bot.handleUpdate(tap(202, data, 2) as never);
 
     const rows = queryAudit(db, { types: ["shift_acknowledged"], limit: 20 }).rows;
     expect(rows).toHaveLength(1);
@@ -75,20 +78,37 @@ describe("callback shift:ack:<shiftId>", () => {
     expect(calls.filter((c) => c.method === "editMessageReplyMarkup")).toHaveLength(2);
   });
 
+  it("отказывает по старой кнопке после изменения времени смены", async () => {
+    const db = makeTestDb();
+    const anya = worker(db, "Аня", 206);
+    const shift = createShift(db, { date: MONDAY, start: "08:00", end: "17:00", category: "shift", employeeId: anya.id });
+    const oldData = `shift:ack:${shift.id}:${tokenFor(MONDAY, "08:00", "17:00")}`;
+    updateShift(db, shift.id, { start: "15:00", end: "23:00" });
+    const { bot, calls } = testBot(db);
+
+    await bot.handleUpdate(tap(206, oldData, 1) as never);
+
+    expect(isShiftAcknowledged(db, shift.id, anya.id, shiftAckSignature({ date: MONDAY, start: "15:00", end: "23:00" }))).toBe(false);
+    expect(String(calls.find((c) => c.method === "answerCallbackQuery")!.payload.text)).toMatch(/уже изменилась/i);
+    expect(calls.some((c) => c.method === "editMessageReplyMarkup")).toBe(true);
+    expect(queryAudit(db, { types: ["shift_acknowledged"], limit: 20 }).rows).toHaveLength(0);
+  });
+
   it("отказывает чужому работнику и после переназначения смены", async () => {
     const db = makeTestDb();
     const anya = worker(db, "Аня", 203);
     const igor = worker(db, "Игорь", 204);
     const shift = createShift(db, { date: MONDAY, start: "08:00", end: "17:00", category: "shift", employeeId: anya.id });
     const { bot, calls } = testBot(db);
+    const data = `shift:ack:${shift.id}:${tokenFor(MONDAY, "08:00", "17:00")}`;
 
-    await bot.handleUpdate(tap(204, `shift:ack:${shift.id}`, 1) as never);
+    await bot.handleUpdate(tap(204, data, 1) as never);
     expect(isShiftAcknowledged(db, shift.id, igor.id, shiftAckSignature({ date: MONDAY, start: "08:00", end: "17:00" }))).toBe(false);
     expect(String(calls.find((c) => c.method === "answerCallbackQuery")!.payload.text)).toMatch(/не на тебе/i);
 
     updateShift(db, shift.id, { employeeId: igor.id });
     calls.length = 0;
-    await bot.handleUpdate(tap(203, `shift:ack:${shift.id}`, 2) as never);
+    await bot.handleUpdate(tap(203, data, 2) as never);
     expect(isShiftAcknowledged(db, shift.id, anya.id, shiftAckSignature({ date: MONDAY, start: "08:00", end: "17:00" }))).toBe(false);
     expect(String(calls.find((c) => c.method === "answerCallbackQuery")!.payload.text)).toMatch(/не на тебе/i);
   });
@@ -99,7 +119,7 @@ describe("callback shift:ack:<shiftId>", () => {
     const shift = createShift(db, { date: MONDAY, start: "08:00", end: "17:00", category: "shift", employeeId: anya.id });
     const { bot } = testBot(db);
 
-    await bot.handleUpdate(tap(999, `shift:ack:${shift.id}`, 1) as never);
+    await bot.handleUpdate(tap(999, `shift:ack:${shift.id}:${tokenFor(MONDAY, "08:00", "17:00")}`, 1) as never);
     expect(isShiftAcknowledged(db, shift.id, anya.id, shiftAckSignature({ date: MONDAY, start: "08:00", end: "17:00" }))).toBe(false);
     expect(queryAudit(db, { types: ["shift_acknowledged"], limit: 20 }).rows).toHaveLength(0);
   });

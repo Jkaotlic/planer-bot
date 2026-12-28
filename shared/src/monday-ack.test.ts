@@ -10,6 +10,7 @@ import {
   isMondayAckCandidate,
   mondayAckTargetDate,
   shiftAckSignature,
+  shiftAckToken,
   shouldSendMondayAck,
   shouldSendMondayAckAdminReport,
   buildMondayAckText,
@@ -115,6 +116,14 @@ describe("shouldSendMondayAck", () => {
     acknowledgedAt: null,
     undeliverableAt: null,
   };
+
+  it("формирует 8-значный hex-токен из signature и меняет его при правке времени", () => {
+    const tMorning = shiftAckToken(shiftAckSignature({ date: MONDAY, start: "08:00", end: "17:00" }));
+    const tNight = shiftAckToken(shiftAckSignature({ date: MONDAY, start: "15:00", end: "23:00" }));
+    expect(tMorning).toMatch(/^[0-9a-f]{8}$/);
+    expect(tNight).toMatch(/^[0-9a-f]{8}$/);
+    expect(tMorning).not.toBe(tNight);
+  });
 
   it("пятница: молчит до 18:00, шлёт один раз с 18:00", () => {
     expect(shouldSendMondayAck("friday", "17:55", baseMs, sig, undefined)).toBe(false);

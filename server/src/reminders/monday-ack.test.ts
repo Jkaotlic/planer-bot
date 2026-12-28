@@ -7,7 +7,7 @@ import { createShift, updateShift } from "../repo/shifts";
 import { setNoticeMuted } from "../repo/notice-prefs";
 import { queryAudit } from "../repo/audit";
 import { markShiftAcknowledged } from "../repo/shift-ack";
-import { shiftAckSignature } from "@planer/shared";
+import { shiftAckSignature, shiftAckToken } from "@planer/shared";
 import { runMondayAckTick } from "./monday-ack-service";
 import { runReminderTick } from "./reminder-service";
 import type { Db } from "../db/client";
@@ -86,7 +86,8 @@ describe("runMondayAckTick", () => {
 
     const anyaMsg = sent.find((m) => m.chatId === 101)!;
     const kbJson = JSON.stringify(anyaMsg.replyMarkup);
-    expect(kbJson).toContain(`shift:ack:${sAnya.id}`);
+    const expectedToken = shiftAckToken(shiftAckSignature({ date: MONDAY, start: "08:00", end: "17:00" }));
+    expect(kbJson).toContain(`shift:ack:${sAnya.id}:${expectedToken}`);
     expect(kbJson).toContain("Я знаю о смене");
     expect(kbJson).toContain(`${PUBLIC_URL}/app/`);
     expect(kbJson).not.toContain("reminders:off");
@@ -299,6 +300,7 @@ describe("runMondayAckTick", () => {
       const b3 = fakeBot();
       await runMondayAckTick(db3, b3.bot, { date: SUNDAY, time: "20:00" }, ms("2026-12-27T17:00:00Z"));
       expect(b3.sent.filter((m) => m.chatId === 900)).toHaveLength(0);
+      expect(queryAudit(db3, { types: ["shift_ack_admin_report"], limit: 20 }).rows).toHaveLength(0);
     } finally {
       errorLog.mockRestore();
     }
