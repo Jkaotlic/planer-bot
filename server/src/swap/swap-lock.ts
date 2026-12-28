@@ -51,13 +51,6 @@ function pendingForEmployee(db: Db, employeeId: number) {
   return { pending, payloads: pending.map((request) => swapAuditPayload(db, request)) };
 }
 
-/** Same, for one person being taken out of swaps: their open requests, both ways. */
-export function cancelSwapsForEmployee(db: Db, employeeId: number): SwapAuditPayload[] {
-  const { pending, payloads } = pendingForEmployee(db, employeeId);
-  db.transaction((tx) => cancelAll(tx, pending));
-  return payloads;
-}
-
 /**
  * Read step for a caller that needs to fold this cancellation into its OWN
  * transaction, alongside another write — `PATCH /api/admin/employees/:id`

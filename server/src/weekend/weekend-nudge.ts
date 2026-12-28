@@ -1,7 +1,7 @@
 import type { Bot } from "grammy";
 import { addDaysIso, shiftStartMs } from "@planer/shared";
 import type { Db } from "../db/client";
-import { listUnansweredAssignments } from "../repo/weekend";
+import { getLiveAssignment, listUnansweredAssignments } from "../repo/weekend";
 import { getEmployeeById } from "../repo/employees";
 import { getShift } from "../repo/shifts";
 import { hasReminder, addReminder } from "../repo/reminders";
@@ -42,21 +42,22 @@ export async function runWeekendNudgeTick(
   const until = addDaysIso(now.date, WEEKEND_NUDGE_DAYS);
   for (const { assignment, slot } of listUnansweredAssignments(db, now.date, until)) {
     try {
-      if (assignment.shiftId == null || hasReminder(db, assignment.shiftId, NUDGE_KIND)) continue;
-      const entry = getShift(db, assignment.shiftId);
+      const fresh = getLiveAssignment(db, assignment.id);
+      if (!fresh || fresh.status !== "offered" || fresh.shiftId == null || hasReminder(db, fresh.shiftId, NUDGE_KIND)) continue;
+      const entry = getShift(db, fresh.shiftId);
       if (!entry) continue;
       // Начало слота — в поясе команды: «10:00» в слоте — это 10:00 у людей, а не UTC.
       const startsMs = shiftStartMs(slot, teamTz);
       const offeredMs = entry.createdAt.getTime();
       if (at.getTime() < offeredMs + (startsMs - offeredMs) / 2) continue;
-      const name = getEmployeeById(db, assignment.employeeId)?.displayName ?? "Работник";
+      const name = getEmployeeById(db, fresh.employeeId)?.displayName ?? "Работник";
       const reach = await notifyAdmins(
         bot, db, "weekend",
         `⏳ ${name} не ответил(а) на выход в выходной — ${slotLineOf(slot)}. Запись в графике стоит, но подтверждения нет.`,
         { text: "📅 Открыть график", webApp: scheduleLink(publicUrl, slot.date) },
       );
       if (reach.attempted > 0 && reach.delivered === 0) continue;
-      addReminder(db, assignment.shiftId, NUDGE_KIND);
+      if (getShift(db, fresh.shiftId)) addReminder(db, fresh.shiftId, NUDGE_KIND);
       sent += reach.delivered;
     } catch (err) {
       console.error(`runWeekendNudgeTick: assignment ${assignment.id} skipped:`, safeErrorMessage(err));

@@ -61,6 +61,7 @@ describe("toggleAllowed", () => {
     // Пустой пул значит «допущены все» — снятие последней галочки дало бы ровно
     // противоположное тому, чего добивался админ.
     expect(toggleAllowed([IGOR], IGOR, ACTIVE)).toBeNull();
+    expect(toggleAllowed([], IGOR, [IGOR])).toBeNull();
   });
 
   it("уволенный в пуле не мешает схлопыванию", () => {

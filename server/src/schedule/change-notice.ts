@@ -190,9 +190,10 @@ export async function notifyScheduleChange(
     const total = future.added.length + future.removed.length + future.changed.length;
     if (total === 0) continue;
 
-    intended += 1;
     const target = getEmployeeById(db, employeeId);
-    if (target?.telegramUserId == null) continue;
+    if (!target?.isActive) continue;
+    intended += 1;
+    if (target.telegramUserId == null) continue;
     const text = withDayAfter(db, future, scheduleSummaryText(actorName, opts.cause, future));
     if (await notifyUser(bot, target.telegramUserId, text)) delivered += 1;
   }

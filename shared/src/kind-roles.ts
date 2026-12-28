@@ -66,7 +66,10 @@ export function toggleAllowed(
   employeeId: number,
   activeIds: readonly number[],
 ): number[] | null {
-  if (pool.length === 0) return activeIds.filter((id) => id !== employeeId);
+  if (pool.length === 0) {
+    const next = activeIds.filter((id) => id !== employeeId);
+    return next.length === 0 ? null : next;
+  }
   if (pool.includes(employeeId)) {
     const next = pool.filter((id) => id !== employeeId);
     return next.length === 0 ? null : next;

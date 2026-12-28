@@ -89,8 +89,10 @@ export function createNoticeBuffer(deps: NoticeBufferDeps): NoticeBuffer {
       // The prediction the route answers with. What it cannot know yet is
       // whether Telegram will accept the message — only whether there is an
       // account to send it to.
+      const target = getEmployeeById(db, employeeId);
+      if (!target?.isActive) continue;
       intended += 1;
-      if (getEmployeeById(db, employeeId)?.telegramUserId != null) delivered += 1;
+      if (target.telegramUserId != null) delivered += 1;
 
       const held = pending.get(employeeId);
       if (held) clearTimeout(held.timer);

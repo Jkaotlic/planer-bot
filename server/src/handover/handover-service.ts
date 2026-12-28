@@ -1,4 +1,4 @@
-import { canSwap, shiftStartMs } from "@planer/shared";
+import { canSwap, eachDayIso, shiftStartMs } from "@planer/shared";
 import { eq, isNull, or } from "drizzle-orm";
 import type { Db } from "../db/client";
 import { handovers, type Handover, type Shift } from "../db/schema";
@@ -166,7 +166,7 @@ export async function startHandovers(
       // The urgent branch of the tick (sick leave still waiting for an «ОК») hands over
       // only what starts before its threshold; everything later waits for the admin.
       (input.startsBefore == null || shiftStartMs(entry, deps.config.teamTz) < input.startsBefore) &&
-      (input.onlyDates == null || input.onlyDates.has(entry.date)),
+      (input.onlyDates == null || eachDayIso(entry.date, entry.endDate ?? entry.date).some((d) => input.onlyDates!.has(d))),
   );
 
   // Extending a sick leave runs this again over days that already have offers.
@@ -260,8 +260,11 @@ export async function fanOut(deps: HandoverDeps, handoverId: number): Promise<Fa
   if (!handover || (handover.status !== "offered" && handover.status !== "fanned")) {
     return { ok: false, reason: "Передача уже закрыта" };
   }
+  const voided = settleHandoverVoidReason(db, handover);
+  if (voided) return { ok: false, reason: VOID_REFUSAL[voided] };
   const shift = shiftOf(db, handover);
   if (!shift) return { ok: false, reason: "Смены больше нет" };
+  if (hasStarted(deps, shift) || isPast(deps, shift)) return { ok: false, reason: STARTED_REFUSAL };
 
   // Веер — один раз на передачу. «Не могу» ждёт ответа Telegram на нажатие, тик —
   // рассылки соседней передачи, и оба приходят сюда по одной строке. Проверка статуса выше
@@ -336,7 +339,11 @@ export async function declineHandover(
   // админ уже переадресовал другому, отбирал смену и у нового адресата.
   if (handover.status === "fanned") return { ok: false, reason: "Уже спросили всех — спасибо" };
   if (handover.offeredToEmployeeId !== employeeId) return { ok: false, reason: "Это предложение уже ушло другому" };
+  const voided = settleHandoverVoidReason(db, handover);
+  if (voided) return { ok: false, reason: VOID_REFUSAL[voided] };
   const shift = shiftOf(db, handover);
+  if (!shift) return { ok: false, reason: "Смены больше нет" };
+  if (hasStarted(deps, shift) || isPast(deps, shift)) return { ok: false, reason: STARTED_REFUSAL };
   addDecline(db, handoverId, employeeId);
   recordAudit(db, "handover_declined", employeeId, auditPayload(db, handover, shift, employeeId));
   await tellDecided(onDecided);
@@ -442,8 +449,11 @@ export async function escalate(deps: HandoverDeps, handoverId: number): Promise<
   if (!handover || (handover.status !== "offered" && handover.status !== "fanned")) {
     return { ok: false, reason: "Передача уже закрыта" };
   }
+  const voided = settleHandoverVoidReason(db, handover);
+  if (voided) return { ok: false, reason: VOID_REFUSAL[voided] };
   const shift = shiftOf(db, handover);
   if (!shift) return { ok: false, reason: "Смены больше нет" };
+  if (hasStarted(deps, shift) || isPast(deps, shift)) return { ok: false, reason: STARTED_REFUSAL };
 
   const declinedIds = listDeclines(db, handoverId);
   // Имена — одним запросом, а не на каждого отказавшегося; порядок — порядок отказов.
@@ -685,7 +695,7 @@ export function cancelHandoversForEntryDb(
   for (const handover of listHandoversForEntry(db, sickEntryId)) {
     if (handover.status !== "offered" && handover.status !== "fanned") continue;
     const shift = shiftOf(db, handover);
-    if (shift && covered.has(shift.date)) continue;
+    if (shift && eachDayIso(shift.date, shift.endDate ?? shift.date).some((d) => covered.has(d))) continue;
     if (adoptByOtherSickLeave(db, handover)) continue;
 
     const updated = updateHandover(db, handover.id, { status: "cancelled", resolvedAt: new Date() })!;

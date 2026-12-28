@@ -333,10 +333,6 @@ function summarizeTelegramPoll(poll: Poll, recipients: readonly PollRecipientRow
   };
 }
 
-export function telegramPollSummary(db: Db, poll: Poll, viewerId?: number): TelegramPollView {
-  return summarizeTelegramPoll(poll, pollRecipientRows(db, poll.id), viewerId);
-}
-
 export function telegramPollResultText(db: Db, poll: Poll): string {
   const recipients = pollRecipientRows(db, poll.id);
   const { options, votedCount } = summarizeTelegramPoll(poll, recipients);

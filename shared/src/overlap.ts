@@ -1,3 +1,4 @@
+import { eachDayIso } from "./week-dates";
 import { absMinutes, dayNumber, shiftDurationHours } from "./time";
 
 type TimedShift = { date: string; start: string; end: string };
@@ -21,16 +22,23 @@ export type BusySpan = { date: string; endDate?: string | null; start: string | 
 const MINUTES_PER_DAY = 24 * 60;
 
 /**
- * Абсолютный [начало, конец) записи в минутах. Запись без часов — отпуск,
- * больничный, импортированный «?» — занимает свои дни целиком: так её рисует
- * сетка.
+ * Абсолютные полуинтервалы [начало, конец) записи в минутах. Запись без часов —
+ * отпуск, больничный, импортированный «?» — занимает свои дни целиком. Запись
+ * со временем и `endDate > date` (недельное дежурство с часами) разворачивается
+ * на каждый свой день: раньше её конец молча отбрасывался, и со вторника по
+ * воскресенье человек выглядел свободным.
  */
-function busySpanOf(e: BusySpan): { start: number; end: number } {
-  if (e.start != null && e.end != null) return shiftInterval({ date: e.date, start: e.start, end: e.end });
-  return {
-    start: dayNumber(e.date) * MINUTES_PER_DAY,
-    end: (dayNumber(e.endDate ?? e.date) + 1) * MINUTES_PER_DAY,
-  };
+function busySpansOf(e: BusySpan): { start: number; end: number }[] {
+  if (e.start != null && e.end != null) {
+    const endDate = e.endDate && e.endDate > e.date ? e.endDate : e.date;
+    return eachDayIso(e.date, endDate).map((date) => shiftInterval({ date, start: e.start!, end: e.end! }));
+  }
+  return [
+    {
+      start: dayNumber(e.date) * MINUTES_PER_DAY,
+      end: (dayNumber(e.endDate ?? e.date) + 1) * MINUTES_PER_DAY,
+    },
+  ];
 }
 
 /**
@@ -39,15 +47,7 @@ function busySpanOf(e: BusySpan): { start: number; end: number } {
  * где сервер.
  */
 export function entriesClash(a: BusySpan, b: BusySpan): boolean {
-  // Обе стороны с часами — ровно тот `shiftsOverlap`, которым меряет обмен:
-  // поверхности (обмен, передача, выходные) не должны расходиться в том, что
-  // значит «занят».
-  if (a.start != null && a.end != null && b.start != null && b.end != null) {
-    return shiftsOverlap({ date: a.date, start: a.start, end: a.end }, { date: b.date, start: b.start, end: b.end });
-  }
-  // Хоть одна сторона — целые дни. Полуинтервал тот же, что у `shiftsOverlap`:
-  // смена до 00:00 накануне отпуска его не задевает.
-  const x = busySpanOf(a);
-  const y = busySpanOf(b);
-  return x.start < y.end && y.start < x.end;
+  const xs = busySpansOf(a);
+  const ys = busySpansOf(b);
+  return xs.some((x) => ys.some((y) => x.start < y.end && y.start < x.end));
 }

@@ -5,14 +5,15 @@ import {
 import { eq } from "drizzle-orm";
 import type { Db } from "../db/client";
 import { foodPlaces, type FoodOrder } from "../db/schema";
+import { getEmployeeById } from "../repo/employees";
 import { sendTracked } from "../bot/tracked-send";
 import { notifyUser } from "../bot/notify";
 import { safeErrorMessage } from "../util/safe-error";
 import type { TeamClock } from "../polls/poll-service";
 import { menuForOrder } from "./place-service";
-import { hasDeclined, itemsOf, orderRecipientRows, setOrderMessageId } from "./order-service";
+import { getOrder, hasDeclined, itemsOf, orderRecipientRows, setOrderMessageId } from "./order-service";
 import { unpaidDebtors } from "./order-payment-service";
-import { queueFoodCloseMessages, type FoodCloseMessage, type FoodCloseReason } from "../food/food-close-delivery";
+import { deliverFoodCloseMessages, queueFoodCloseMessages, type FoodCloseMessage, type FoodCloseReason } from "../food/food-close-delivery";
 
 /**
  * Кнопки заказа. Одна функция на рассылку и на правку после тапа — строки
@@ -55,8 +56,9 @@ export function placeName(db: Db, order: FoodOrder): string | null {
 
 export function orderTextFor(db: Db, order: FoodOrder, employeeId: number, today: string): string {
   const { byId } = names(db, order);
+  const creatorName = byId.get(order.createdBy) ?? getEmployeeById(db, order.createdBy)?.displayName ?? "Коллега";
   return orderInviteText({
-    creatorName: byId.get(order.createdBy) ?? "Коллега",
+    creatorName,
     title: order.title,
     placeName: placeName(db, order),
     note: order.note,
@@ -122,7 +124,9 @@ export function remindKeyboard(orderId: number): InlineKeyboard {
  * их различить, а не рапортовать «дожал», когда никто письма не увидел.
  */
 export async function remindUnpaid(bot: Bot, db: Db, order: FoodOrder): Promise<{ delivered: number; unpaid: number; unreachable: string[] }> {
-  const creator = orderRecipientRows(db, order.id).find((r) => r.employeeId === order.createdBy)?.displayName ?? "Коллега";
+  const creator = orderRecipientRows(db, order.id).find((r) => r.employeeId === order.createdBy)?.displayName
+    ?? getEmployeeById(db, order.createdBy)?.displayName
+    ?? "Коллега";
   const debtors_ = unpaidDebtors(db, order);
   // «за заказ еды» узнаётся только у обычного заказа; у сбора с названием — по названию.
   const heading = order.title;
@@ -139,13 +143,24 @@ export async function remindUnpaid(bot: Bot, db: Db, order: FoodOrder): Promise<
 
 export async function sendOrderInvites(bot: Bot, db: Db, order: FoodOrder, now: TeamClock, publicUrl: string): Promise<number> {
   const menu = orderMenu(db, order);
+  const scope = `order:${order.id}` as const;
   let delivered = 0;
   for (const r of orderRecipientRows(db, order.id)) {
-    if (r.telegramUserId == null) continue;
-    const messageId = await sendTracked(bot, r.telegramUserId, orderTextFor(db, order, r.employeeId, now.date),
-      orderKeyboard(order, menu, publicUrl, r.employeeId === order.createdBy));
+    const fresh = getOrder(db, order.id);
+    if (!fresh || fresh.closedAt || fresh.cancelledAt) break;
+    const owner = getEmployeeById(db, r.employeeId);
+    if (r.telegramUserId == null || !owner?.isActive || owner.telegramUserId !== r.telegramUserId) continue;
+    const messageId = await sendTracked(bot, r.telegramUserId, orderTextFor(db, fresh, r.employeeId, now.date),
+      orderKeyboard(fresh, menu, publicUrl, r.employeeId === fresh.createdBy));
     setOrderMessageId(db, order.id, r.employeeId, messageId);
-    if (messageId != null) delivered += 1;
+    if (messageId != null) {
+      delivered += 1;
+      const after = getOrder(db, order.id);
+      if (!after || after.closedAt || after.cancelledAt) {
+        queueFoodCloseMessages(db, scope, [{ employeeId: r.employeeId, telegramUserId: r.telegramUserId, messageId }]);
+        await deliverFoodCloseMessages(db, bot, scope);
+      }
+    }
   }
   return delivered;
 }
@@ -176,16 +191,17 @@ export function queueOrderCloseMessages(db: Db, order: FoodOrder, reason: FoodCl
     return;
   }
   const items = itemsOf(db, order.id);
-  const creator = rows.find((r) => r.employeeId === order.createdBy);
-  if (creator?.telegramUserId != null) {
+  const creatorRow = getEmployeeById(db, order.createdBy);
+  const creatorName = creatorRow?.displayName ?? byId.get(order.createdBy) ?? "Коллега";
+  if (creatorRow?.isActive && creatorRow.telegramUserId != null) {
     // Сводка большой команды может не влезть в одно письмо (лимит Telegram —
     // 4096 знаков): режем по строкам, «Напомнить» — под последним куском,
     // после «Итого».
     const parts = splitAtLines(organizerSummaryText({ title: order.title, placeName: place, items, names: byId }));
     for (const [i, part] of parts.entries()) {
       messages.push({
-        employeeId: creator.employeeId,
-        telegramUserId: creator.telegramUserId,
+        employeeId: creatorRow.id,
+        telegramUserId: creatorRow.telegramUserId,
         body: part,
         keyboard: i === parts.length - 1 ? remindKeyboard(order.id) : undefined,
       });
@@ -197,7 +213,7 @@ export function queueOrderCloseMessages(db: Db, order: FoodOrder, reason: FoodCl
     messages.push({
       employeeId: d.employeeId,
       telegramUserId: tg,
-      body: payRequestText({ creatorName: byId.get(order.createdBy) ?? "Коллега", title: order.title, placeName: place, amount: d.amount, payHint: order.payHint }),
+      body: payRequestText({ creatorName, title: order.title, placeName: place, amount: d.amount, payHint: order.payHint }),
       keyboard: payKeyboard(order.id),
       paymentOrderId: order.id,
     });

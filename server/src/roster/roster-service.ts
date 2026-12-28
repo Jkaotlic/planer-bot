@@ -106,7 +106,9 @@ export function applyRosterImport(
 
   return db.transaction((tx) => {
     let deleted = 0;
+    let preservedCrowded = 0;
     let expiredSwaps: SwapAuditPayload[] = [];
+    let crowded = new Set<string>();
     // Re-import guard: a second pass over an already-imported month must never
     // silently double every entry (Stage 3 reads these counts for fairness proposals).
     // With `overwrite` the admin has explicitly chosen to replace it instead.
@@ -136,7 +138,7 @@ export function applyRosterImport(
         // has no standing to say they didn't work. Clearing somebody's month is done
         // by keeping their row and filling it with 'holiday' — which is exactly what
         // the export writes for an empty month anyway. (His call, 2026-07-31.)
-        const crowded = crowdedCells(existing);
+        crowded = crowdedCells(existing);
         // And the cells the FILE marks '?'. Both admin screens promise «клеток "?" —
         // N, их импорт не тронет», so a '?' typed by hand has to mean it too, not
         // just one written by the export.
@@ -213,6 +215,12 @@ export function applyRosterImport(
       }
       orderedIds.push(employeeId);
       for (const e of person.entries) {
+        // Клетка, в которой уже лежит больше одной записи, при перезаписи
+        // не удалялась — не дублируем её повторной вставкой из CSV.
+        if (crowded.size > 0 && datesInRange(e.date, e.endDate ?? e.date).some((d) => crowded.has(cellKey(employeeId, d)))) {
+          preservedCrowded++;
+          continue;
+        }
         // An unread cell is a faithful record of a file, not user input, so it does
         // not go through `createEntrySchema` — that schema rightly insists a work
         // entry has clock times, and this is the one case where we have none and
@@ -266,14 +274,14 @@ export function applyRosterImport(
       payload: {
         employeesRenamed: renamed, employeesCreated: created, entriesInserted: inserted,
         entriesDeleted: deleted, overwrite: options.overwrite === true,
-        cellsPreserved: decoded.preserved.length, unknowns: decoded.unknowns.length,
+        cellsPreserved: decoded.preserved.length + preservedCrowded, unknowns: decoded.unknowns.length,
         swapsExpired: expiredSwaps.length,
         from: importSpan?.from ?? null, to: importSpan?.to ?? null,
       },
     }).run();
     return {
       employeesRenamed: renamed, employeesCreated: created, entriesInserted: inserted,
-      entriesDeleted: deleted, cellsPreserved: decoded.preserved.length, unknowns: decoded.unknowns,
+      entriesDeleted: deleted, cellsPreserved: decoded.preserved.length + preservedCrowded, unknowns: decoded.unknowns,
       swapsExpired: expiredSwaps.length, expiredSwaps,
     };
   });

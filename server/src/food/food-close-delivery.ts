@@ -99,9 +99,14 @@ async function deliverReadyMessages(db: Db, bot: Bot, scope: Scope | undefined, 
         && /already[_ ]+closed|already been closed/i.test(error.description);
       if (alreadyClosed) {
         // На естественном закрытии ответ stopPoll может обогнать обновление
-        // poll. Дадим боту один интервал, чтобы получить точные результаты.
+        // poll. Дадим боту один интервал, чтобы получить точные результаты —
+        // но только для активного получателя на актуальном аккаунте и не для
+        // отменённого опроса (иначе итог команды залипает на 5 минут).
         const poll = getPoll(db, Number(message.scope.slice("poll:".length)));
-        if (!poll?.telegramManualClosed && message.messageId != null
+        const recipient = getEmployeeById(db, message.employeeId);
+        if (poll && !poll.cancelledAt && !poll.telegramManualClosed
+            && recipient?.isActive && recipient.telegramUserId === message.telegramUserId
+            && message.messageId != null
             && !hasTelegramPollFinalState(db, message.telegramUserId, message.messageId)) {
           db.update(foodCloseMessages).set({ awaitingPollSnapshot: true }).where(eq(foodCloseMessages.id, id)).run();
           continue;

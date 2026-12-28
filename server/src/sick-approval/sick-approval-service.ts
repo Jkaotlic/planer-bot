@@ -241,16 +241,6 @@ export async function announcePendingDateEdit(deps: SickApprovalDeps, edit: Pend
   if (fresh?.approvalRequestedAt != null) await redrawApprovalMessages(deps, fresh);
 }
 
-/**
- * The worker took the extension back (edited the dates inside the approved span again):
- * nothing is left to ask, so the request closes and every admin's buttons say so. The row
- * stays approved, as it was before the extension.
- */
-export async function withdrawExtension(deps: SickApprovalDeps, sick: Shift): Promise<void> {
-  const letter = withdrawExtensionDb(deps.db, sick, deps.now);
-  if (letter) await editClosedRequest(deps, letter);
-}
-
 function withdrawExtensionDb(db: Db, sick: Shift, now?: () => number): ClosedRequest | null {
   // Approver kept: the row goes back to what it was before the extension, and that was approved by someone.
   const cleared = claimPendingSickLeave(db, sick.id);
@@ -411,7 +401,7 @@ function takenHandoverLines(db: Db, entryId: number, onlyDates: ReadonlySet<stri
   for (const handover of listHandoversForEntry(db, entryId)) {
     if (handover.status !== "taken" || handover.shiftId == null || handover.takenByEmployeeId == null) continue;
     const shift = getShift(db, handover.shiftId);
-    if (!shift || (onlyDates && !onlyDates.has(shift.date))) continue;
+    if (!shift || (onlyDates && !eachDayIso(shift.date, shift.endDate ?? shift.date).some((d) => onlyDates.has(d)))) continue;
     lines.push({ shiftLine: entryLineOf(shift), takerName: nameOf(db, handover.takenByEmployeeId) ?? "Коллега" });
   }
   return lines;
@@ -476,7 +466,7 @@ function sickShiftLines(db: Db, sick: Shift): string[] {
   // An extension takes away only the work on its new days.
   const asked = new Set(daysAsked(sick));
   return listEmployeeShiftsOverlapping(db, sick.employeeId, sick.date, sick.endDate ?? sick.date)
-    .filter((entry) => entry.id !== sick.id && asked.has(entry.date) && !isAbsence(entry.category) && entry.category !== "offsite")
+    .filter((entry) => entry.id !== sick.id && eachDayIso(entry.date, entry.endDate ?? entry.date).some((d) => asked.has(d)) && !isAbsence(entry.category) && entry.category !== "offsite")
     .map((entry) => entryLineOf(entry));
 }
 
@@ -537,13 +527,16 @@ export async function runSickApprovalReminderTick(db: Db, bot: Bot, at: Date = n
   for (const sick of listSickLeavesPendingSince(db, cutoff)) {
     try {
       const requestedAt = sick.approvalRequestedAt!;
+      const fresh = getShift(db, sick.id);
+      if (!fresh || fresh.category !== "sick_leave" || fresh.approvalRequestedAt == null
+          || fresh.approvalRequestedAt.getTime() !== requestedAt.getTime()) continue;
       const kind = remindKind(requestedAt);
-      if (hasReminder(db, sick.id, kind)) continue;
-      const text = reminderText(db, sick, Math.floor((at.getTime() - requestedAt.getTime()) / (60 * 60 * 1000)));
-      const delivered = await deliverApprovalMessages(db, bot, sick, text, false);
+      if (hasReminder(db, fresh.id, kind)) continue;
+      const text = reminderText(db, fresh, Math.floor((at.getTime() - requestedAt.getTime()) / (60 * 60 * 1000)));
+      const delivered = await deliverApprovalMessages(db, bot, fresh, text, false);
       if (delivered === 0) continue;
       // The row may be gone (rejected mid-loop): `reminder_log` references it, and there is nothing left to mark.
-      if (getShift(db, sick.id)) addReminder(db, sick.id, kind);
+      if (getShift(db, fresh.id)) addReminder(db, fresh.id, kind);
       sent += delivered;
     } catch (err) {
       console.error(`runSickApprovalReminderTick: entry ${sick.id} skipped:`, safeErrorMessage(err));

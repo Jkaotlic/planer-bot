@@ -99,7 +99,8 @@ export function shiftStartMs(entry: { date: string; start: string | null }, team
   const [y, m, d] = entry.date.split("-").map(Number);
   const [hh, mm] = (entry.start ?? "00:00").split(":").map(Number);
   const naive = Date.UTC(y ?? 1970, (m ?? 1) - 1, d ?? 1, hh ?? 0, mm ?? 0);
-  // Смещение берётся по самому наивному моменту, а не по «сейчас»: смена в
-  // декабре считается по декабрьскому смещению, даже если тик крутится в июле.
-  return naive - zonedOffsetMs(naive, teamTz);
+  // Два прохода: около перевода часов смещение в момент `naive` (UTC) может
+  // отличаться от смещения в настоящий локальный момент.
+  const guess = naive - zonedOffsetMs(naive, teamTz);
+  return naive - zonedOffsetMs(guess, teamTz);
 }

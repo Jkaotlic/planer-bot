@@ -228,15 +228,26 @@ async function sendTelegramPollCards(bot: Bot, db: Db, poll: Poll, options: read
 
 export async function sendPollInvites(bot: Bot, db: Db, poll: Poll, now: TeamClock, teamTz: string): Promise<number> {
   if (poll.telegramOptions) return sendTelegramPollInvites(bot, db, poll, teamTz);
+  const scope = `poll:${poll.id}` as const;
   let delivered = 0;
   for (const r of pollRecipientRows(db, poll.id)) {
-    if (r.telegramUserId == null) continue;
+    const fresh = getPoll(db, poll.id);
+    if (!fresh || fresh.closedAt || fresh.cancelledAt) break;
+    const owner = getEmployeeById(db, r.employeeId);
+    if (r.telegramUserId == null || !owner?.isActive || owner.telegramUserId !== r.telegramUserId) continue;
     const messageId = await sendTracked(
-      bot, r.telegramUserId, pollTextFor(db, poll, r.employeeId, now.date),
-      pollKeyboard(poll.id, null, r.employeeId === poll.createdBy),
+      bot, r.telegramUserId, pollTextFor(db, fresh, r.employeeId, now.date),
+      pollKeyboard(poll.id, null, r.employeeId === fresh.createdBy),
     );
     setPollMessageId(db, poll.id, r.employeeId, messageId);
-    if (messageId != null) delivered += 1;
+    if (messageId != null) {
+      delivered += 1;
+      const after = getPoll(db, poll.id);
+      if (!after || after.closedAt || after.cancelledAt) {
+        queueFoodCloseMessages(db, scope, [{ employeeId: r.employeeId, telegramUserId: r.telegramUserId, messageId }]);
+        await deliverFoodCloseMessages(db, bot, scope);
+      }
+    }
   }
   return delivered;
 }

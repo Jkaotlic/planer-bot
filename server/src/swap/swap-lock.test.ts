@@ -4,7 +4,7 @@ import { createEmployee } from "../repo/employees";
 import { createShift } from "../repo/shifts";
 import { createSwapRequest, getSwapRequest, setSwapStatus } from "../repo/swaps";
 import { isSwapsLocked } from "../repo/settings";
-import { setSwapLock, cancelSwapsForEmployee } from "./swap-lock";
+import { setSwapLock, pendingSwapsForEmployee, cancelSwapsForEmployeeTx } from "./swap-lock";
 
 function setup() {
   const db = makeTestDb();
@@ -69,7 +69,7 @@ describe("setSwapLock", () => {
   });
 });
 
-describe("cancelSwapsForEmployee", () => {
+describe("pendingSwapsForEmployee + cancelSwapsForEmployeeTx", () => {
   it("cancels the person's requests in both directions and leaves other people's alone", () => {
     const { db, anya, igor, mark, anyaShift, igorShift, markShift } = setup();
     const outgoing = createSwapRequest(db, {
@@ -85,7 +85,8 @@ describe("cancelSwapsForEmployee", () => {
       toEmployeeId: mark.id, toShiftId: markShift.id,
     });
 
-    const cancelled = cancelSwapsForEmployee(db, anya.id);
+    const { pending, payloads: cancelled } = pendingSwapsForEmployee(db, anya.id);
+    db.transaction((tx) => cancelSwapsForEmployeeTx(tx, pending));
 
     expect(cancelled.map((p) => p.requestId).sort()).toEqual([outgoing.id, incoming.id].sort());
     expect(getSwapRequest(db, outgoing.id)?.status).toBe("cancelled");

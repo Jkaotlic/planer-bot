@@ -203,4 +203,18 @@ describe("notifyScheduleChange", () => {
     expect(reach).toEqual({ delivered: 0, intended: 0 });
     expect(sent).toEqual([]);
   });
+
+  it("не пишет архивному сотруднику и не считает его в intended", async () => {
+    const { archiveEmployee } = await import("../repo/employees");
+    const db = makeTestDb();
+    const admin = createEmployee(db, { displayName: "Админ", inviteToken: "inv-a" });
+    const former = createEmployee(db, { displayName: "Бывший", inviteToken: "inv-f" });
+    linkTelegramAccount(db, "inv-f", 777);
+    archiveEmployee(db, former.id, now.date);
+    const { bot, sent } = fakeBot();
+    const diffs = new Map([[former.id, { added: [shift({ id: 501, employeeId: former.id })], removed: [], changed: [] }]]);
+    const reach = await notifyScheduleChange(db, bot, { actorEmployeeId: admin.id, diffs, cause: "manual", now });
+    expect(reach).toEqual({ delivered: 0, intended: 0 });
+    expect(sent).toEqual([]);
+  });
 });

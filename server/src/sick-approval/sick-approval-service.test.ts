@@ -13,7 +13,7 @@ import { entryLineOf } from "../util/message-lines";
 import { teamNow } from "../util/team-time";
 import { testConfig } from "../test-config";
 import type { Db } from "../db/client";
-import { approveSickLeave, finishApprovalMessages, listSickApprovals, redrawApprovalMessages, rejectSickLeave, requestApproval, sickApprovalDeps, withdrawExtension } from "./sick-approval-service";
+import { announcePendingDateEdit, approveSickLeave, finishApprovalMessages, listSickApprovals, reconcilePendingDateEditDb, redrawApprovalMessages, rejectSickLeave, requestApproval, sickApprovalDeps } from "./sick-approval-service";
 
 const config = testConfig();
 const day = (n: number) => addDaysIso(teamNow(config.teamTz).date, n);
@@ -517,7 +517,8 @@ describe("withdrawExtension and the approver", () => {
     const stretched = updateShift(db, approved.id, { endDate: day(7) })!;
     const asked = await requestApproval(deps, stretched, { date: approved.date, endDate: approved.endDate });
     expect(getShift(db, asked.id)!.approvedByEmployeeId).toBe(igor.id); // the request itself keeps it too
-    await withdrawExtension(deps, asked);
+    const shortened = updateShift(db, asked.id, { endDate: approved.endDate })!;
+    await announcePendingDateEdit(deps, reconcilePendingDateEditDb(db, asked, shortened));
     const row = getShift(db, asked.id)!;
     expect([row.approvalRequestedAt, row.approvedByEmployeeId]).toEqual([null, igor.id]);
   });
@@ -567,7 +568,8 @@ describe("a second press right after a decision names what really happened", () 
     const { db, deps, igor, mark, anya } = await scene();
     const approved = createShift(db, { employeeId: anya.id, date: day(5), endDate: day(6), category: "sick_leave", approvedByEmployeeId: igor.id });
     const asked = await requestApproval(deps, updateShift(db, approved.id, { endDate: day(7) })!, { date: approved.date, endDate: approved.endDate });
-    await withdrawExtension(deps, asked);
+    const shortened = updateShift(db, asked.id, { endDate: approved.endDate })!;
+    await announcePendingDateEdit(deps, reconcilePendingDateEditDb(db, asked, shortened));
     expect(await approveSickLeave(deps, asked.id, mark.id)).toEqual({ ok: false, status: 409, text: "Продление уже снято" });
   });
 });

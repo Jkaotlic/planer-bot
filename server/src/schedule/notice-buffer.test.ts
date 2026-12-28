@@ -156,6 +156,23 @@ describe("буфер писем о правке графика", () => {
     expect(sent).toHaveLength(0);
   });
 
+  it("архивному сотруднику ничего не ставит и не считает в intended", async () => {
+    const { archiveEmployee } = await import("../repo/employees");
+    const db = makeTestDb();
+    const admin = worker(db, "Аня", 111);
+    const target = worker(db, "Бывший", 444);
+    archiveEmployee(db, target.id, NOW.date);
+    const { bot, sent } = testBot();
+    const buffer = createNoticeBuffer({ db, bot, windowMs: WINDOW_MS });
+
+    const entry = shiftOn(db, target.id, "2026-08-11", "День", "09:00", "18:00");
+    const reach = buffer.register({ actorEmployeeId: admin.id, before: null, after: entry, now: NOW });
+
+    expect(reach).toEqual({ delivered: 0, intended: 0 });
+    await vi.advanceTimersByTimeAsync(WINDOW_MS + 1);
+    expect(sent).toHaveLength(0);
+  });
+
   it("flushNow отправляет накопленное немедленно", async () => {
     const db = makeTestDb();
     const admin = worker(db, "Аня", 111);
