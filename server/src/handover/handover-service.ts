@@ -1,5 +1,5 @@
 import { canSwap, eachDayIso, shiftStartMs } from "@planer/shared";
-import { eq, isNull, or } from "drizzle-orm";
+import { and, eq, isNull, or } from "drizzle-orm";
 import type { Db } from "../db/client";
 import { handovers, weekendAssignments, type Handover, type Shift } from "../db/schema";
 import { transition } from "../repo/transition";
@@ -429,8 +429,29 @@ export async function takeHandover(
     updateShift(db, shift.id, { employeeId });
     // Если передали выходную смену с биржи, переносим связку `weekend_assignments`
     // на фактически вышедшего человека (для `assignees` слота и честного payroll).
+    // На слоте действует UNIQUE(slot_id, employee_id): если у забирающего уже есть
+    // `declined`-строка, убираем её; если живая (например, слот на двоих) — просто
+    // отвязываем `shiftId` у старой строки, чтобы не уронить передачу.
     if (shift.category === "weekend_work") {
-      db.update(weekendAssignments).set({ employeeId }).where(eq(weekendAssignments.shiftId, shift.id)).run();
+      const linked = db.select().from(weekendAssignments).where(eq(weekendAssignments.shiftId, shift.id)).all();
+      for (const row of linked) {
+        if (row.employeeId === employeeId) continue;
+        const existing = db
+          .select()
+          .from(weekendAssignments)
+          .where(and(eq(weekendAssignments.slotId, row.slotId), eq(weekendAssignments.employeeId, employeeId)))
+          .get();
+        if (existing && existing.id !== row.id) {
+          if (existing.status === "declined") {
+            db.delete(weekendAssignments).where(eq(weekendAssignments.id, existing.id)).run();
+            db.update(weekendAssignments).set({ employeeId }).where(eq(weekendAssignments.id, row.id)).run();
+          } else {
+            db.update(weekendAssignments).set({ shiftId: null }).where(eq(weekendAssignments.id, row.id)).run();
+          }
+        } else {
+          db.update(weekendAssignments).set({ employeeId }).where(eq(weekendAssignments.id, row.id)).run();
+        }
+      }
     }
     // Висящие обмены на переданную смену больше недействительны.
     expirePendingSwapsForShift(db, shift.id);

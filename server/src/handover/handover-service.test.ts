@@ -3,7 +3,7 @@ import { recordApi, stubBotInfo } from "../bot/testbot";
 import { Bot } from "grammy";
 import { countEmployeeByIdLookups, makeTestDb } from "../db/testdb";
 import { eq } from "drizzle-orm";
-import { employees, shifts, auditLog, handovers as handoversTable, type Shift } from "../db/schema";
+import { employees, shifts, auditLog, handovers as handoversTable, vacantSlots, weekendAssignments, type Shift } from "../db/schema";
 import { getShift, deleteShift } from "../repo/shifts";
 import { addDecline, createHandover, getHandover, listDeclines, listHandoversForEntry } from "../repo/handovers";
 import { startHandovers, offerTo, fanOut, declineHandover, takeHandover, cancelHandoversForEntry, detachHandoversFromEntry, escalate, moveHandoversToSplitPiecesDb } from "./handover-service";
@@ -1102,5 +1102,55 @@ describe("разрез больничного: передача переходи
     moveHandoversToSplitPiecesDb(db, sick.id, sick, [piece]);
 
     expect(getHandover(db, handover.id)!.sickEntryId).toBe(piece.id);
+  });
+});
+
+describe("передача weekend_work с конфликтом UNIQUE(slot_id, employee_id)", () => {
+  it("переносит назначение, заменяя прошлую declined-строку забирающего", async () => {
+    const db = makeTestDb();
+    const anya = person(db, "Аня");
+    const igor = person(db, "Игорь");
+    const slot = db.insert(vacantSlots).values({ date: "2026-08-12", start: "10:00", end: "18:00" }).returning().get();
+    const work = db.insert(shifts).values({
+      date: "2026-08-12", start: "10:00", end: "18:00", category: "weekend_work", employeeId: anya,
+    }).returning().get();
+    db.insert(weekendAssignments).values({ slotId: slot.id, employeeId: anya, hours: 8, status: "confirmed", shiftId: work.id }).run();
+    db.insert(weekendAssignments).values({ slotId: slot.id, employeeId: igor, hours: 8, status: "declined" }).run();
+    const sick = sickLeave(db, anya, "2026-08-12", "2026-08-12");
+    const handover = createHandover(db, { shiftId: work.id, fromEmployeeId: anya, sickEntryId: sick.id, status: "fanned" });
+
+    const res = await takeHandover(deps(db), handover.id, igor, TODAY);
+
+    expect(res).toEqual({ ok: true });
+    expect(getShift(db, work.id)!.employeeId).toBe(igor);
+    const rows = db.select().from(weekendAssignments).where(eq(weekendAssignments.slotId, slot.id)).all();
+    expect(rows).toHaveLength(1);
+    expect(rows[0]!.employeeId).toBe(igor);
+    expect(rows[0]!.status).toBe("confirmed");
+    expect(rows[0]!.shiftId).toBe(work.id);
+  });
+
+  it("не падает, если у забирающего уже есть живое назначение на тот же слот", async () => {
+    const db = makeTestDb();
+    const anya = person(db, "Аня");
+    const igor = person(db, "Игорь");
+    const slot = db.insert(vacantSlots).values({ date: "2026-08-12", start: "10:00", end: "18:00" }).returning().get();
+    const anyaWork = db.insert(shifts).values({
+      date: "2026-08-12", start: "10:00", end: "18:00", category: "weekend_work", employeeId: anya,
+    }).returning().get();
+    const igorWork = db.insert(shifts).values({
+      date: "2026-08-13", start: "10:00", end: "18:00", category: "weekend_work", employeeId: igor,
+    }).returning().get();
+    const anyaRow = db.insert(weekendAssignments).values({ slotId: slot.id, employeeId: anya, hours: 8, status: "confirmed", shiftId: anyaWork.id }).returning().get();
+    db.insert(weekendAssignments).values({ slotId: slot.id, employeeId: igor, hours: 8, status: "confirmed", shiftId: igorWork.id }).run();
+    const sick = sickLeave(db, anya, "2026-08-12", "2026-08-12");
+    const handover = createHandover(db, { shiftId: anyaWork.id, fromEmployeeId: anya, sickEntryId: sick.id, status: "fanned" });
+
+    const res = await takeHandover(deps(db), handover.id, igor, TODAY);
+
+    expect(res).toEqual({ ok: true });
+    expect(getShift(db, anyaWork.id)!.employeeId).toBe(igor);
+    const oldRow = db.select().from(weekendAssignments).where(eq(weekendAssignments.id, anyaRow.id)).get();
+    expect(oldRow!.shiftId).toBeNull();
   });
 });

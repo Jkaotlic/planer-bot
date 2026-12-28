@@ -718,4 +718,17 @@ describe("выходные: имена — картой, а не запросо�
       expect(await countEmployeeByIdLookups(db, () => interestedForSlot(db, slotId))).toBe(0);
     }
   });
+
+  it("payrollRows оставляет weekend_work в день offsite, но скрывает при больничном/отпуске", () => {
+    const db = makeTestDb();
+    const anya = createEmployee(db, { displayName: "Аня" });
+    const igor = createEmployee(db, { displayName: "Игорь" });
+    createShift(db, { date: "2026-07-18", start: "10:00", end: "18:00", category: "weekend_work", employeeId: anya.id });
+    createShift(db, { date: "2026-07-18", start: "10:00", end: "18:00", category: "offsite", employeeId: anya.id });
+    createShift(db, { date: "2026-07-19", start: "10:00", end: "18:00", category: "weekend_work", employeeId: igor.id });
+    createShift(db, { date: "2026-07-19", start: null, end: null, category: "sick_leave", employeeId: igor.id });
+
+    const rows = payrollRows(db, "2026-07-01", "2026-07-31");
+    expect(rows.map((r) => [r.employeeId, r.date])).toEqual([[anya.id, "2026-07-18"]]);
+  });
 });

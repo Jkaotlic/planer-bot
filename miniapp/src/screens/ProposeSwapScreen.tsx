@@ -65,11 +65,16 @@ export const SWAP_ERROR_MESSAGES: Record<string, string> = {
   "swaps-locked": "Обмены сейчас закрыты — админ их приостановил.",
   "from-excluded": "Тебе закрыли обмены смен. Если это ошибка — напиши админу.",
   "to-excluded": "Этому коллеге закрыли обмены смен.",
+  // Отказы на принять/отклонить/отменить уже существующую заявку.
+  not_pending: "Заявку уже обработали — обнови экран.",
+  not_found: "Заявка не найдена — возможно, её уже удалили.",
+  not_yours: "Эта заявка адресована другому человеку.",
+  unavailable: "Одна из смен изменилась или была удалена — обмен невозможен.",
 };
 
-function describeSwapError(err: unknown): string {
+export function describeSwapError(err: unknown, fallback = "Не получилось предложить обмен. Попробуй ещё раз."): string {
   const code = err instanceof Error ? err.message : "";
-  return SWAP_ERROR_MESSAGES[code] ?? "Не получилось предложить обмен. Попробуй ещё раз.";
+  return SWAP_ERROR_MESSAGES[code] ?? fallback;
 }
 
 /** "Предложить обмен": найти человека, который работает в тот же день, добавить

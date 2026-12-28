@@ -1,12 +1,16 @@
 import { Placeholder } from "@telegram-apps/telegram-ui";
+import { swapBlockReason } from "@planer/shared";
 import type { SwapRequest } from "../api/client";
 import { ArchivedSwapCard, IncomingSwapCard, OutgoingSwapCard } from "../components/SwapRequestCard";
 import { CollapsibleArchive } from "../components/CollapsibleArchive";
 import { splitSwaps } from "../lib/swaps";
-import { Group, Screen } from "../ui";
+import { SWAP_ERROR_MESSAGES } from "./ProposeSwapScreen";
+import { Card, Group, Screen } from "../ui";
 
 export interface SwapsScreenProps {
   swaps: SwapRequest[];
+  swapsLocked?: boolean;
+  excludedFromSwaps?: boolean;
   onAccept: (id: number) => void;
   onDecline: (id: number) => void;
   onCancel: (id: number) => void;
@@ -23,11 +27,28 @@ export interface SwapsScreenProps {
 }
 
 /** "Обмены": what still needs an answer, split from what is already settled. */
-export function SwapsScreen({ swaps, onAccept, onDecline, onCancel, busyIds, actionErrors }: SwapsScreenProps) {
+export function SwapsScreen({
+  swaps,
+  swapsLocked = false,
+  excludedFromSwaps = false,
+  onAccept,
+  onDecline,
+  onCancel,
+  busyIds,
+  actionErrors,
+}: SwapsScreenProps) {
   const { incoming, outgoing, archived } = splitSwaps(swaps);
+  const blockReason = swapBlockReason({ swapsLocked, fromExcluded: excludedFromSwaps, toExcluded: false });
 
   return (
     <Screen title="Обмены">
+      {blockReason && (
+        <Card>
+          <div style={{ color: "var(--tgui--destructive_text_color)", fontSize: "var(--app-text-body)" }}>
+            {SWAP_ERROR_MESSAGES[blockReason]}
+          </div>
+        </Card>
+      )}
       <Group header="Входящие">
         {incoming.length === 0 ? (
           <Placeholder description="Пока нет заявок на обмен" />

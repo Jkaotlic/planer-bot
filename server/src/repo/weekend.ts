@@ -1,3 +1,4 @@
+import { isAbsence } from "@planer/shared";
 import { and, count, eq, gte, inArray, isNotNull, isNull, lte, like, notInArray, or, sql, type SQL } from "drizzle-orm";
 import type { Db } from "../db/client";
 import {
@@ -312,14 +313,13 @@ export function listConfirmedWorkInRange(
     .where(and(isNotNull(shifts.employeeId), lte(shifts.date, to), gte(sql`coalesce(${shifts.endDate}, ${shifts.date})`, from)))
     .all();
 
-  const absenceCategories = new Set(["sick_leave", "vacation", "business_trip", "offsite"]);
   return workRows
     .filter(
       (w) =>
         !allCovering.some(
           (a) =>
             a.employeeId === w.employeeId &&
-            absenceCategories.has(a.category) &&
+            isAbsence(a.category) &&
             a.date <= w.date &&
             (a.endDate ?? a.date) >= w.date,
         ),

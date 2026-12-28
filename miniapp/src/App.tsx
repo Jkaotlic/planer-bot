@@ -9,6 +9,7 @@ import { ProposeSwapScreen } from "./screens/ProposeSwapScreen";
 import { SettingsScreen } from "./screens/SettingsScreen";
 import { SelfEntryScreen, handoverDraftsFromSearch, monthStartOf, screenFromSearch, withOwnPast, type SelfEntryMode } from "./screens/SelfEntryScreen";
 import { SwapsScreen } from "./screens/SwapsScreen";
+import { describeSwapError } from "./screens/ProposeSwapScreen";
 import { TeamScreen } from "./screens/TeamScreen";
 import { CollectionsTabScreen } from "./screens/CollectionsTabScreen";
 import { WeekendScreen } from "./screens/WeekendScreen";
@@ -406,7 +407,7 @@ export function App() {
       },
       onActionFailed: (err) => {
         console.error("Swap action failed:", err);
-        setSwapErrors((prev) => withError(prev, id, failureMessage));
+        setSwapErrors((prev) => withError(prev, id, describeSwapError(err, failureMessage)));
       },
       onRefreshFailed: (err) => {
         console.error("Refresh after action failed:", err);
@@ -853,6 +854,8 @@ export function App() {
       {tab === "swaps" && (
         <SwapsScreen
           swaps={data.swaps}
+          swapsLocked={data.me.swapsLocked}
+          excludedFromSwaps={data.me.excludedFromSwaps}
           busyIds={busySwapIds}
           actionErrors={swapErrors}
           onAccept={(id) =>

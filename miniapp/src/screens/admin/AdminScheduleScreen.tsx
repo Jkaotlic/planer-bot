@@ -839,6 +839,7 @@ function EntryForm({ employees, templates, existing, defaultDate, calendar, onCa
   const [replaceToggle, setReplaceToggle] = useState(false);
   const [saving, setSaving] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  const [deciding, setDeciding] = useState<"approve" | "reject" | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
 
   const selectedPreset = choice.kind === "preset" ? presets.find((t) => t.id === choice.templateId) : undefined;
@@ -1003,7 +1004,22 @@ function EntryForm({ employees, templates, existing, defaultDate, calendar, onCa
     }
   }
 
-  const busy = saving || deleting;
+  async function handleSickDecision(kind: "approve" | "reject") {
+    if (!existing) return;
+    setDeciding(kind);
+    setFormError(null);
+    try {
+      if (kind === "approve") await apiClient.approveSickLeave(existing.id);
+      else await apiClient.rejectSickLeave(existing.id);
+      await onSaved({ delivered: 0, intended: 0 });
+    } catch (err) {
+      setFormError(err instanceof Error ? err.message : "Не удалось обработать больничный");
+    } finally {
+      setDeciding(null);
+    }
+  }
+
+  const busy = saving || deleting || deciding !== null;
 
   return (
     <Card>
@@ -1096,6 +1112,29 @@ function EntryForm({ employees, templates, existing, defaultDate, calendar, onCa
             {replacingEdited && existing ? absenceReplaceHint(existing.category, plan.replacedAbsence.length, rewritesOutsideAbsence(plan.days, existing)) : entryRangeHint(mode, replaceToggle)}
           </div>
         </>
+      )}
+
+      {existing?.pending && (
+        <div style={{ display: "flex", gap: 8, marginTop: 4 }}>
+          <ActionButton
+            kind="primary"
+            stretched
+            loading={deciding === "approve"}
+            disabled={busy}
+            onClick={() => void handleSickDecision("approve")}
+          >
+            ✅ ОК
+          </ActionButton>
+          <ConfirmButton
+            label="❌ Отклонить"
+            question="Отклонить больничный? Запись удалится, работнику придёт письмо."
+            confirmLabel="Да, отклонить"
+            compact={false}
+            loading={deciding === "reject"}
+            disabled={busy}
+            onConfirm={() => void handleSickDecision("reject")}
+          />
+        </div>
       )}
 
       {formError && <div style={{ color: "var(--tgui--destructive_text_color)", fontSize: "var(--app-text-meta)" }}>{formError}</div>}

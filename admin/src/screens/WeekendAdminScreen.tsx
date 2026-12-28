@@ -53,11 +53,20 @@ export function WeekendAdminScreen() {
   const onAuthRequired = useAuthRequired();
   const [slots, setSlots] = useState<AdminSlotView[] | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
+  const [busySlotIds, setBusySlotIds] = useState<ReadonlySet<number>>(() => new Set());
   const [showPost, setShowPost] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   /** «Не дошло» — красным, а не зелёной строкой успеха: зелёный читался как «всё хорошо». */
   const [warning, setWarning] = useState<string | null>(null);
+
+  function setSlotBusy(slotId: number, active: boolean) {
+    setBusySlotIds((prev) => {
+      const next = new Set(prev);
+      if (active) next.add(slotId);
+      else next.delete(slotId);
+      return next;
+    });
+  }
 
   async function reloadSlots() {
     setSlots(await apiClient.getWeekendSlots());
@@ -80,7 +89,7 @@ export function WeekendAdminScreen() {
   }, []);
 
   async function handleAssign(slotId: number, employeeId: number) {
-    setBusy(true);
+    setSlotBusy(slotId, true);
     setError(null);
     try {
       const { notified } = await apiClient.assignSlot(slotId, employeeId);
@@ -91,12 +100,12 @@ export function WeekendAdminScreen() {
       if (routeAuthError(err, onAuthRequired)) return;
       setError(err instanceof Error ? err.message : "Не удалось назначить");
     } finally {
-      setBusy(false);
+      setSlotBusy(slotId, false);
     }
   }
 
-  async function handleUnassign(assignmentId: number) {
-    setBusy(true);
+  async function handleUnassign(slotId: number, assignmentId: number) {
+    setSlotBusy(slotId, true);
     setError(null);
     try {
       await apiClient.unassignSlot(assignmentId);
@@ -105,12 +114,12 @@ export function WeekendAdminScreen() {
       if (routeAuthError(err, onAuthRequired)) return;
       setError(err instanceof Error ? err.message : "Не удалось снять");
     } finally {
-      setBusy(false);
+      setSlotBusy(slotId, false);
     }
   }
 
   async function handleClose(slotId: number) {
-    setBusy(true);
+    setSlotBusy(slotId, true);
     setError(null);
     try {
       const { toldOff } = await apiClient.closeSlot(slotId);
@@ -121,7 +130,7 @@ export function WeekendAdminScreen() {
       if (routeAuthError(err, onAuthRequired)) return;
       setError(err instanceof Error ? err.message : "Не удалось закрыть смену");
     } finally {
-      setBusy(false);
+      setSlotBusy(slotId, false);
     }
   }
 
@@ -157,9 +166,9 @@ export function WeekendAdminScreen() {
               <SlotCard
                 key={view.slot.id}
                 view={view}
-                busy={busy}
+                busy={busySlotIds.has(view.slot.id)}
                 onAssign={handleAssign}
-                onUnassign={handleUnassign}
+                onUnassign={(assignmentId) => void handleUnassign(view.slot.id, assignmentId)}
                 onClose={() => void handleClose(view.slot.id)}
               />
             ))}
@@ -172,7 +181,13 @@ export function WeekendAdminScreen() {
           <h3 className="employees-section-title">Закрытые</h3>
           <div className="weekend-slot-list">
             {closedSlots.map((view) => (
-              <SlotCard key={view.slot.id} view={view} busy={busy} onAssign={handleAssign} onUnassign={handleUnassign} />
+              <SlotCard
+                key={view.slot.id}
+                view={view}
+                busy={busySlotIds.has(view.slot.id)}
+                onAssign={handleAssign}
+                onUnassign={(assignmentId) => void handleUnassign(view.slot.id, assignmentId)}
+              />
             ))}
           </div>
         </section>
