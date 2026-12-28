@@ -4676,3 +4676,68 @@ Telegram принял `sendMessage`, получатель подтвердил �
 1. Обязательный бэкап боевой БД через `ops/backup-db.sh` (НЕ `cp`/`rsync`)
    до применения миграций `0051` и `0052`.
 2. Пересобрать `mac/build/PlanerBotMenu` (менялся `mac/PlanerBotMenu.swift`).
+
+## UI-ремонт и полировка Mini App и веб-консоли (2026-12-28)
+
+Ветка: `feature/audit-2026-12-28` (поверх `8d6e7a26`).
+Проведён тройной read-only аудит (CSS/код Mini App, CSS/код веб-консоли и
+живые скриншоты E2E) с опорой на проверки iOS 14 / Chrome 87 и рекомендации
+доступности и адаптивности.
+
+### Закрытые коммиты
+
+- [x] `490b6dbb` — **Волна 1 (Mini App P0):** `MenuRow` (`.ui-menu-row__end`
+  для `badge` + `›`), `embedded`-режим и `onScheduleChanged` в разделе
+  «Виды смен» (короткие сегменты «Нормы» / «Кто может»), замена
+  `padding-inline`/`padding-block`/`inset` и `:has()` в `PlaceEditor`
+  (`.food-dish-step`), контрастный запасной фон `.ui-btn--secondary`,
+  `color-scheme`, `scroll-padding-bottom`, `:focus-visible`,
+  `prefers-reduced-motion`, отступы таб-бара на 6 вкладок, `useTelegramBack`
+  в `OrderForm`/`OrderScreen`/`PollForm`/`PlaceEditor`, имя и русские даты в
+  `TeamEntryDetails`, фикс `320px` и `team-refreshing` без CLS в `TeamScreen`,
+  центрированный `WeekBar`.
+- [x] `3ad26196` — **Волна 2 (Mini App P1/P2):** единая карточка «Обмены смен»
+  со `StatusPill` вместо неинтерактивного `Switch` и `multiline` на праздниках
+  в `AdminSettings`; `ConfirmButton` с `danger` (в т.ч. «Удалить сбор» в
+  `AdminCollections`, «Отвязать TG»/архив/«Отклонить»/«Отменить») и
+  `flexWrap: wrap`; поля в `Card`, `secondary`+`aria-pressed` и `CheckRow` в
+  `PollForm`/`PlaceEditor`/`OrderScreen`/`AudiencePicker`; `Card flush` в
+  `ServicesScreen`; `var(--app-card)` и `var(--app-inset-bottom)` в `QrScreen`;
+  `overflow: hidden` и читаемый disabled `Обменять` в `ShiftRow`;
+  `--app-action-background` в `SwapRequestCard`/`BackToTodayButton`/`DayChip`;
+  единый стиль «ты», `auto-fit` в `CoverageRow`, `readOnly` input 44px/16px в
+  `CalendarSection`, контраст и обводка в `AdminJournal`/`MetaLine`/
+  `CrashBoundary`/`AdminGroups`.
+- [x] `8317877a` — **Волна 3 (Admin Console):** в `JournalScreen` фильтры
+  `.journal-controls` остаются видимы при ошибке (в т.ч. `from > to`), исправлена
+  ширина `select`/`input`, добавлены «Сбросить даты», `min={from}`, `aria-label`,
+  сортировка кнопками с `aria-sort`, единый фон таблицы и мягкая палитра
+  `heatBackground("other")`; `.sidebar { overflow-y: auto }`; кнопка «Сегодня»
+  в `TopBar`; отступы `.schedule-search`; мобильная колонка `128px`; hover `＋`
+  на десктопе; видимый бейдж `⚠` `uncovered` на мобильном; пустое состояние при
+  0 работников; `useDialogA11y` (`Escape` + возврат фокуса + `role="dialog"`
+  `aria-modal="true"`) на 6 модалках; `flex-wrap` в `.panel-actions` и
+  `margin-right: auto` только внутри неё; токены `--success-text`/`--success-bg`,
+  `var(--destructive)`, `var(--link)`; `:focus-visible`,
+  `prefers-reduced-motion`; `ConfirmButton` на «Удалить сбор», `is-paid` в
+  `PaymentsBlock`, `Segmented` в `PollForm`, `btn-danger` на отмене опроса,
+  сетка 4× в `QrScreen`, скролл таблицы выходных, `.bug-card`/`.approval-card`.
+- [x] `ff56c1de` — **Полировка по свежим скриншотам:** компактный кружок `28`
+  (`.today-col .dom { align-self: flex-start }`), однострочное поле часа
+  напоминаний (`.settings-reminder-row` + `input[type="time"].settings-reminder-hour`),
+  контраст `.admin-badge` (`var(--link)`).
+
+### Проверка итогового пакета
+
+- `npm test`: **531 passed | 1 skipped (532 файла), 5 359 passed | 5 skipped (5 364 теста)**.
+- `npm run typecheck`: exit 0.
+- `npm run lint`: `Checked 886 files`, 0 ошибок.
+- `VITE_BOT_USERNAME=e2e_test_bot npm run build -w @planer/miniapp` и `@planer/admin`: exit 0 (iOS 14 / Chrome 87 check OK).
+- `npm run e2e`: **58/58 PASS** (повторный прогон после `ff56c1de`: 58/58 PASS).
+- `npx vitest run server/src/db/no-real-names.test.ts`: **1/1 PASS**.
+- `git diff --check`: exit 0.
+- Визуально перепроверены 13 обновлённых скриншотов в `e2e/.out/shots/`
+  (`madmin-Настройки.png`, `dark-Настройки.png`, `native-poll-form.png`,
+  `dark-worker-0-Смены.png`, `dark-Расписание.png`, `worker-1-Команда.png`,
+  `console-1.png`, `console-3.png`, `console-5.png`, `console-10.png`,
+  `console-13.png`, `console-14.png`, `console-mobile.png`).
