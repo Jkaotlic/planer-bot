@@ -4716,7 +4716,8 @@ Telegram принял `sendMessage`, получатель подтвердил �
   в `TopBar`; отступы `.schedule-search`; мобильная колонка `128px`; hover `＋`
   на десктопе; видимый бейдж `⚠` `uncovered` на мобильном; пустое состояние при
   0 работников; `useDialogA11y` (`Escape` + возврат фокуса + `role="dialog"`
-  `aria-modal="true"`) на 6 модалках; `flex-wrap` в `.panel-actions` и
+  `aria-modal="true"`) на 5 модалках (+ inline `Escape` и `role="dialog"` на
+  `rosterImport`); `flex-wrap` в `.panel-actions` и
   `margin-right: auto` только внутри неё; токены `--success-text`/`--success-bg`,
   `var(--destructive)`, `var(--link)`; `:focus-visible`,
   `prefers-reduced-motion`; `ConfirmButton` на «Удалить сбор», `is-paid` в
