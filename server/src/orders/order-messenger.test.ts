@@ -172,7 +172,7 @@ describe("архивный адресат заказа", () => {
     closeOrder(db, order, anya);
     const result = await remindUnpaid(bot, db, getOrder(db, order.id)!);
     expect(api.calls.filter((c) => c.payload?.chat_id === 101)).toEqual([]);
-    expect(result).toEqual({ delivered: 0, unpaid: 1, unreachable: ["Игорь"] });
+    expect(result).toEqual({ delivered: 0, unpaid: 1, unreachable: ["Игорь (в архиве)"] });
   });
 
   it("вернули из архива до итога — снова получает «сдай»", async () => {

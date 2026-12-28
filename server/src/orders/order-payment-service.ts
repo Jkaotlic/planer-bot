@@ -18,7 +18,8 @@ function debtorRows(db: Db, order: FoodOrder) {
     const r = recipients.find((x) => x.employeeId === d.employeeId);
     // Архивному писать нельзя: для дожима он «не достучаться», а не «дошло».
     const telegramUserId = r?.isActive ? r.telegramUserId : null;
-    return { employeeId: d.employeeId, displayName: r?.displayName ?? "—", telegramUserId, amount: d.amount };
+    const displayName = r ? (r.isActive ? r.displayName : `${r.displayName} (в архиве)`) : "—";
+    return { employeeId: d.employeeId, displayName, telegramUserId, amount: d.amount };
   });
 }
 

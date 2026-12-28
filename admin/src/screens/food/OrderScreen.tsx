@@ -199,9 +199,9 @@ export function OrderScreen({ orderId, onBack }: { orderId: number; onBack(): vo
             </section>
           )}
 
-          {/* Вне блока «Своё блюдо»: у сбора без своих позиций тот блок не рисуется, а отказаться
-              от участия должно быть можно всегда, пока приём открыт. */}
-          {order.open && order.myItems.length === 0 && !order.declined && (
+          {/* Вне блока «Своё блюдо»: отказаться должно быть можно всегда, пока приём открыт
+              (сервер транзакционно снимает уже добавленные позиции и ставит отказ). */}
+          {order.open && !order.declined && (
             <div className="food-buttons" data-area="decline">
               <button type="button" className="btn btn-quiet" disabled={busy} onClick={() => void run("mine", () => apiClient.declineOrder(order.id))}>🙅 Не буду</button>
             </div>

@@ -64,6 +64,7 @@ describe("FoodScreen", () => {
       { ...ORDER, id: 9, placeName: "Отменённый", open: false, closed: false, cancelled: true },
     ]);
     const el = await mount({ view: "list" });
+    await act(async () => byText(el, "Показать · 2").click());
     expect(el.textContent).toContain("Закрытый");
     expect(el.textContent).toContain("Собирает Аня · приём закрыт");
     expect(el.textContent).toContain("Отменённый");
@@ -80,6 +81,7 @@ describe("FoodScreen", () => {
       { ...ORDER, id: 10, placeName: "Отменённый", open: false, closed: true, cancelled: true, payment: { myPaid: false, paidCount: 0, total: 3, rows: null } },
     ]);
     const el = await mount({ view: "list" });
+    await act(async () => byText(el, "Показать · 2").click());
     expect(el.textContent).toContain("Собирает Аня · приём закрыт · сдали 1 из 3");
     expect(el.textContent?.match(/сдали/g)).toHaveLength(1);
   });
@@ -161,7 +163,7 @@ describe("FoodScreen — заголовок заказа в списке", () =>
     vi.spyOn(apiClient, "getPolls").mockResolvedValue([]);
     vi.spyOn(apiClient, "getOrders").mockResolvedValue([{ ...ORDER, id: 8, title: "Икра, доставка 09.10" }, ORDER]);
     const el = await mount({ view: "list" });
-    expect(el.textContent).toContain("🍱 Икра, доставка 09.10");
+    expect(el.textContent).toContain("🛒 Икра, доставка 09.10");
     expect(el.textContent).toContain("🍱 Шаурмечная");
   });
 });

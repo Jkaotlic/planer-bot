@@ -148,6 +148,8 @@ export function AnnounceScreen() {
       setConfirming(false);
       setText("");
       setSelectedIds(new Set());
+      setPreset(null);
+      setGroupId(null);
     } catch (err) {
       if (routeAuthError(err, onAuthRequired)) return;
       setError(err instanceof Error ? err.message : "Не удалось отправить");

@@ -854,6 +854,7 @@ export const pollRecipients = sqliteTable(
     telegramFinalized: integer({ mode: "boolean" }).notNull().default(false),
     telegramInviteState: text({ enum: ["pending", "unknown", "delivered", "failed"] }),
     telegramInviteRetryAt: integer().notNull().default(0),
+    isCopy: integer({ mode: "boolean" }).notNull().default(false),
   },
   (t) => [
     primaryKey({ columns: [t.pollId, t.employeeId] }),
@@ -971,6 +972,7 @@ export const foodOrderRecipients = sqliteTable(
     orderId: integer().notNull().references(() => foodOrders.id),
     employeeId: integer().notNull().references(() => employees.id),
     messageId: integer(),
+    isCopy: integer({ mode: "boolean" }).notNull().default(false),
   },
   (t) => [
     primaryKey({ columns: [t.orderId, t.employeeId] }),

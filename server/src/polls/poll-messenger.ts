@@ -98,7 +98,7 @@ export async function remindSilent(
   if (poll.telegramOptions) return remindTelegramPoll(bot, db, poll);
   const voted = new Set(db.select({ employeeId: pollVotes.employeeId })
     .from(pollVotes).where(eq(pollVotes.pollId, poll.id)).all().map((v) => v.employeeId));
-  const silent = pollRecipientRows(db, poll.id).filter((r) => !voted.has(r.employeeId));
+  const silent = pollRecipientRows(db, poll.id).filter((r) => !r.isCopy && !voted.has(r.employeeId));
   let delivered = 0;
   const unreachable: string[] = [];
   for (const r of silent) {
@@ -113,7 +113,7 @@ export async function remindSilent(
 
 async function remindTelegramPoll(bot: Bot, db: Db, poll: Poll) {
   const silent = pollRecipientRows(db, poll.id).filter((r) =>
-    r.telegramPollChatId !== r.telegramUserId || !r.telegramChoices?.length);
+    !r.isCopy && (r.telegramPollChatId !== r.telegramUserId || !r.telegramChoices?.length));
   const unreachable: string[] = [];
   let delivered = 0;
   for (const r of silent) {
@@ -280,8 +280,10 @@ export function queuePollCloseMessages(db: Db, poll: Poll, reason: FoodCloseReas
   }
   const votes = db.select({ employeeId: pollVotes.employeeId, choice: pollVotes.choice })
     .from(pollVotes).where(eq(pollVotes.pollId, poll.id)).all();
+  const votedIds = new Set(votes.map((v) => v.employeeId));
+  const tallyRecipients = recipients.filter((r) => !r.isCopy || votedIds.has(r.employeeId));
   const text = reason === "closed"
-    ? pollResultText(poll.question, pollTally(recipients, votes))
+    ? pollResultText(poll.question, pollTally(tallyRecipients, votes))
     : `🚫 Опрос отменён: ${poll.question}`;
   const messages: FoodCloseMessage[] = [];
   for (const r of recipients) {

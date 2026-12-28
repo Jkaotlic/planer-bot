@@ -1,5 +1,5 @@
 import { InlineKeyboard, type Bot, type Context } from "grammy";
-import { closesLetterLabel, formatKg, isOpenAt, pollChoiceSchema, TELEGRAM_TEXT_SAFE_MAX } from "@planer/shared";
+import { closesLetterLabel, formatKg, formatMoney, isOpenAt, pollChoiceSchema, TELEGRAM_TEXT_SAFE_MAX } from "@planer/shared";
 import type { Config } from "../config";
 import type { Db } from "../db/client";
 import type { Employee } from "../db/schema";
@@ -65,10 +65,11 @@ export function undoAnswer(r: RemovedStep): string {
   return fitName(r.name, (name) => `− ${name}${step} ${tail}`);
 }
 
-/** Ответ на тап «＋»: что добавлено и сколько теперь. У кг — вес, а не шаги. */
-export function addAnswer(i: { name: string; unit: "pcs" | "kg"; stepGrams: number | null; qty: number }): string {
+/** Ответ на тап «＋»: что добавлено, сколько теперь и сумма строки. У кг — вес, а не шаги. */
+export function addAnswer(i: { name: string; unit: "pcs" | "kg"; stepGrams: number | null; qty: number; price?: number }): string {
   const amount = i.unit === "kg" && i.stepGrams ? `${formatKg(i.qty * i.stepGrams)} кг` : `×${i.qty}`;
-  return fitName(i.name, (name) => `＋ ${name} (${amount})`);
+  const sum = i.price != null ? ` · ${formatMoney(i.price * i.qty)}` : "";
+  return fitName(i.name, (name) => `＋ ${name} (${amount}${sum})`);
 }
 
 /**
@@ -259,7 +260,9 @@ export function installFoodHandlers(bot: Bot, deps: FoodHandlerDeps): { sendServ
     if (!order) { await ctx.answerCallbackQuery({ text: "Заказ удалён." }); return; }
     const result = addMenuItem(db, order, who.me.id, Number(ctx.match[2]), teamNow(config.teamTz));
     if (!result.ok) { await ctx.answerCallbackQuery({ text: result.error }); return; }
-    const last = itemsOf(db, order.id).filter((i) => i.employeeId === who.me.id && i.menuItemId === Number(ctx.match[2])).at(-1);
+    const last = itemsOf(db, order.id)
+      .filter((i) => i.employeeId === who.me.id && i.menuItemId === Number(ctx.match[2]))
+      .sort((a, b) => b.changeSeq - a.changeSeq || b.id - a.id)[0];
     // У кг-позиции «×3» ничего не говорит человеку — он набирает вес, а не шаги.
     await ctx.answerCallbackQuery({ text: last ? addAnswer(last) : "Добавил" });
     await redrawOrder(ctx, order.id, who.me);

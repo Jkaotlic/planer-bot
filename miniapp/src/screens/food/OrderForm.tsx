@@ -57,9 +57,10 @@ export function OrderForm({ onDone, onCancel, onEditPlaces, today }: {
   const ready = audienceReady(audience);
   const selectedPlace = places.find((p) => p.id === placeId) ?? null;
 
-  // Без меню и без своих позиций заказывать нечего — сервер такое отклоняет (400),
-  // поэтому форма не даёт его собрать, а не показывает отказ после нажатия.
-  const allowCustom = placeId === null ? true : allowCustomPick;
+  // Без меню (или когда у места нет активных блюд) и без своих позиций заказывать нечего —
+  // сервер такое отклоняет (400), поэтому форма не даёт его собрать.
+  const emptyMenu = placeId === null || (selectedPlace != null && selectedPlace.menu.length === 0);
+  const allowCustom = emptyMenu ? true : allowCustomPick;
   // Дата без времени срока не задаёт: молча выбрать «00:00» значило бы закрыть сбор до начала.
   const dateWithoutTime = closesDate !== "" && closesTime === "";
   // Без даты шлём только время (`closesTime`): «сегодня» достраивает сервер по командным
@@ -144,8 +145,8 @@ export function OrderForm({ onDone, onCancel, onEditPlaces, today }: {
           </div>
         )}
         <Cell Component="label" multiline
-          after={<Switch name="allow-custom" checked={allowCustom} disabled={busy || placeId === null} onChange={(e) => setAllowCustomPick(e.target.checked)} />}
-          description={placeId === null ? "Без меню позиции — только свои." : undefined}>
+          after={<Switch name="allow-custom" checked={allowCustom} disabled={busy || emptyMenu} onChange={(e) => setAllowCustomPick(e.target.checked)} />}
+          description={emptyMenu ? (placeId === null ? "Без меню позиции — только свои." : "В меню этого места пока нет блюд — позиции только свои.") : undefined}>
           Можно добавлять свои позиции
         </Cell>
       </Card>

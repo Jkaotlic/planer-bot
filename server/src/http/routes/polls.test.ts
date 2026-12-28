@@ -128,15 +128,14 @@ describe("опросы по HTTP", () => {
     expect(api.sendPoll).toHaveBeenCalledTimes(2);
   });
 
-  it("не открывает карточки на больший срок, если до закрытия осталось меньше минимального интервала", async () => {
+  it("требует запас хотя бы минуту до закрытия опроса Telegram", async () => {
     vi.setSystemTime(new Date("2026-09-29T14:59:54Z"));
     const { app, api, igor, anyaT } = await stage();
     const response = await app.request("/api/polls", send(anyaT, {
       question: "Дежурство?", closesTime: "18:00", audience: { kind: "picked", employeeIds: [igor] },
       telegram: { options: ["Один", "Два"], multiple: false },
     }));
-    expect(response.status).toBe(201);
-    expect(await response.json()).toMatchObject({ delivered: 0, deliveredToNobody: true });
+    expect(response.status).toBe(400);
     expect(api.sendPoll).not.toHaveBeenCalled();
   });
 
@@ -274,9 +273,10 @@ describe("опросы по HTTP", () => {
     });
     vi.setSystemTime(new Date("2026-09-29T09:05:01Z"));
     await runFoodTick(db, bot, { ...now, time: "12:05" });
-    expect(api.sendMessage.mock.calls[0]?.[1]).toContain("Один — 1\n• Два — 0");
+    // При ручном закрытии финальный снимок от `stopPoll` фиксируется до заморозки итога.
+    expect(api.sendMessage.mock.calls[0]?.[1]).toContain("Один — 0\n• Два — 1");
     const { poll: current } = await (await app.request(`/api/polls/${poll.id}`, get(anyaT))).json();
-    expect(current.telegram.options[0].count).toBe(1);
+    expect(current.telegram.options[1].count).toBe(1);
   });
 
   it("рассылает единую версию итога, если снимок пришёл между двумя отправками", async () => {
@@ -409,7 +409,7 @@ describe("опросы по HTTP", () => {
     expect(api.stopPoll.mock.calls.map(call => call.slice(0, 2))).toEqual([[100, 1], [101, 2]]);
     expect(api.sendMessage.mock.calls.map(([chat]) => chat)).toEqual([100, 101]);
     const [first, second] = api.sendMessage.mock.calls.map(([, text]) => text);
-    expect(first).toContain("Один — 0\n• Два — 0");
+    expect(first).toContain("Один — 0\n• Два — 1");
     expect(second).toBe(first);
   });
 

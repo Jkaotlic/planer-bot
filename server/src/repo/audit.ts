@@ -178,7 +178,13 @@ export function listRecentAudit(db: Db, limit: number, viewerEmployeeId?: number
  * «Хоть кому-то»: рассылка, не дошедшая ни до кого (нет связи), не рассылка, и
  * её повтор — не дубль, а вторая попытка.
  */
-export function lastDeliveredAnnouncementAt(db: Db, senderId: number, text: string, since: Date): Date | null {
+export function lastDeliveredAnnouncementAt(
+  db: Db,
+  senderId: number,
+  text: string,
+  since: Date,
+  audienceKey?: string,
+): Date | null {
   const rows = db
     .select()
     .from(auditLog)
@@ -186,8 +192,15 @@ export function lastDeliveredAnnouncementAt(db: Db, senderId: number, text: stri
     .orderBy(desc(auditLog.createdAt), desc(auditLog.id))
     .all();
   const hit = rows.find((row) => {
-    const payload = row.payload as { text?: unknown; delivered?: unknown };
-    return payload.text === text && typeof payload.delivered === "number" && payload.delivered > 0;
+    const payload = row.payload as { text?: unknown; delivered?: unknown; audienceKey?: unknown };
+    if (payload.text !== text || typeof payload.delivered !== "number" || payload.delivered <= 0) return false;
+    // Если передан `audienceKey` (например, "all" или "1,2,5"), блокируем повтор
+    // только для той же аудитории: отправка того же текста другой группе — не дубль.
+    // Для старых записей без `audienceKey` сохраняем прежнее поведение (считаем совпадением).
+    if (audienceKey !== undefined && payload.audienceKey !== undefined && payload.audienceKey !== audienceKey) {
+      return false;
+    }
+    return true;
   });
   return hit ? hit.createdAt : null;
 }

@@ -2,7 +2,7 @@ import { orderTotal } from "@planer/shared";
 import type { Db } from "../db/client";
 import type { FoodOrder, Poll } from "../db/schema";
 import { recordAudit } from "../repo/audit";
-import { cancelPoll, closeDuePolls, closePoll, freezeTelegramPollResult, isTelegramPollOpenAt, type TeamClock } from "../polls/poll-service";
+import { cancelPoll, closeDuePolls, closePoll, isTelegramPollOpenAt, type TeamClock } from "../polls/poll-service";
 import { queuePollCloseMessages } from "../polls/poll-messenger";
 import { cancelOrder, closeDueOrders, closeOrder, itemsOf } from "../orders/order-service";
 import { placeName, queueOrderCloseMessages } from "../orders/order-messenger";
@@ -29,12 +29,11 @@ function recordOrderClose(db: Db, order: FoodOrder, reason: FoodCloseReason, act
 export function closePollWithMessages(db: Db, poll: Poll, viewer: Viewer, reason: FoodCloseReason, now: TeamClock) {
   return db.transaction((tx) => {
     // По истечении срока кнопка лишь запускает сверку с Telegram раньше тика.
+    // Итог нативного опроса больше не морозим до `stopPoll`: финальный голос
+    // приезжает в ответе `stopPoll`, и его соберёт `deliverReadyMessages`.
     const manual = poll.telegramOptions != null && isTelegramPollOpenAt(poll, now);
     const result = reason === "closed" ? closePoll(tx, poll, viewer, manual ? "manual" : "deadline") : cancelPoll(tx, poll, viewer);
-    if (result.ok) {
-      if (reason === "closed" && manual) freezeTelegramPollResult(tx, poll.id);
-      recordPollClose(tx, poll, reason, viewer.id);
-    }
+    if (result.ok) recordPollClose(tx, poll, reason, viewer.id);
     return result;
   });
 }

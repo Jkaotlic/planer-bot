@@ -25,8 +25,9 @@ describe("resolveAudience — observers always get a copy (owner's decision 2026
     const mark = person(db, "Марк", 102);
     setEmployeeObserver(db, mark, true);
     shiftFor(db, igor, "shift");
-    const { reachable } = resolveAudience(db, { kind: "on_shift" }, anya, today);
-    expect(reachable.map((e) => e.id)).toEqual([anya, igor, mark]);
+    const { reachable, copies } = resolveAudience(db, { kind: "on_shift" }, anya, today);
+    expect(reachable.map((e) => e.id)).toEqual([anya, igor]);
+    expect(copies.map((e) => e.id)).toEqual([mark]);
   });
 
   it("«picked» without the observer still includes the observer", () => {
@@ -35,8 +36,9 @@ describe("resolveAudience — observers always get a copy (owner's decision 2026
     const igor = person(db, "Игорь", 101);
     const mark = person(db, "Марк", 102);
     setEmployeeObserver(db, mark, true);
-    const { reachable } = resolveAudience(db, { kind: "picked", employeeIds: [igor] }, anya, today);
-    expect(reachable.map((e) => e.id)).toEqual([anya, igor, mark]);
+    const { reachable, copies } = resolveAudience(db, { kind: "picked", employeeIds: [igor] }, anya, today);
+    expect(reachable.map((e) => e.id)).toEqual([anya, igor]);
+    expect(copies.map((e) => e.id)).toEqual([mark]);
   });
 
   it("an observer without Telegram is not added to «unreachable» unless picked", () => {
@@ -70,8 +72,9 @@ describe("resolveAudience", () => {
     setEmployeeObserver(db, mark, true);
     const gone = person(db, "Лена", 103);
     archiveEmployee(db, gone, today);
-    const { reachable } = resolveAudience(db, { kind: "team" }, igor, today);
-    expect(reachable.map((e) => e.id)).toEqual([igor, anya, mark]);
+    const { reachable, copies } = resolveAudience(db, { kind: "team" }, igor, today);
+    expect(reachable.map((e) => e.id)).toEqual([igor, anya]);
+    expect(copies.map((e) => e.id)).toEqual([mark]);
   });
 
   it("«сегодня на смене» — по графику, отпуск не считается, запускающий добавлен", () => {
@@ -92,8 +95,9 @@ describe("resolveAudience", () => {
     const mark = person(db, "Марк", 102);
     setEmployeeObserver(db, mark, true);
     shiftFor(db, mark, "shift");
-    const { reachable } = resolveAudience(db, { kind: "on_shift" }, anya, today);
-    expect(reachable.map((e) => e.id)).toEqual([anya, mark]);
+    const { reachable, copies } = resolveAudience(db, { kind: "on_shift" }, anya, today);
+    expect(reachable.map((e) => e.id)).toEqual([anya]);
+    expect(copies.map((e) => e.id)).toEqual([mark]);
   });
 
   it("вручную — наблюдателя можно; архивного нельзя; без Telegram — в unreachable", () => {

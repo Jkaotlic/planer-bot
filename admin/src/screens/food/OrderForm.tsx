@@ -49,9 +49,10 @@ export function OrderForm({ onDone, onCancel, onEditPlaces }: {
   }, []);
 
   const selected = places.find((p) => p.id === placeId) ?? null;
-  // Без меню и без своих позиций заказывать нечего — сервер такое отклоняет (400), поэтому
-  // форма не даёт его собрать, а не показывает отказ после нажатия.
-  const allowCustom = placeId === null ? true : allowCustomPick;
+  // Без меню (или когда у места нет активных блюд) и без своих позиций заказывать нечего —
+  // сервер такое отклоняет (400), поэтому форма не даёт его собрать.
+  const emptyMenu = placeId === null || (selected != null && selected.menu.length === 0);
+  const allowCustom = emptyMenu ? true : allowCustomPick;
   // Дата без времени срока не задаёт: молча выбрать «00:00» значило бы закрыть сбор до начала.
   const dateWithoutTime = closesDate !== "" && closesTime === "";
   // Без даты шлём только время (`closesTime`): «сегодня» достраивает сервер по командным
@@ -116,11 +117,11 @@ export function OrderForm({ onDone, onCancel, onEditPlaces }: {
         <input type="text" aria-label="Название" placeholder="Например: Икра, доставка 09.10" maxLength={FOOD_TEXT_MAX} value={title} disabled={busy} onChange={(e) => setTitle(e.target.value)} />
       </label>
       <label className="food-check">
-        <input type="checkbox" aria-label="Можно добавлять свои позиции" checked={allowCustom} disabled={busy || placeId === null}
+        <input type="checkbox" aria-label="Можно добавлять свои позиции" checked={allowCustom} disabled={busy || emptyMenu}
           onChange={(e) => setAllowCustomPick(e.target.checked)} />
         <span>Можно добавлять свои позиции</span>
       </label>
-      {placeId === null && <div className="food-meta">Без меню позиции — только свои.</div>}
+      {emptyMenu && <div className="food-meta">{placeId === null ? "Без меню позиции — только свои." : "В меню этого места пока нет блюд — позиции только свои."}</div>}
       <label className="birthday-label">
         Комментарий (необязательно)
         <textarea rows={2} aria-label="Комментарий" maxLength={FOOD_NOTE_MAX} value={note} disabled={busy} onChange={(e) => setNote(e.target.value)} />

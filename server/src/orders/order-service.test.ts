@@ -1,4 +1,5 @@
 import { describe, it, expect } from "vitest";
+import { eq } from "drizzle-orm";
 import { makeTestDb } from "../db/testdb";
 import { createEmployee } from "../repo/employees";
 import { archivePlace, createPlace, updatePlace } from "./place-service";
@@ -304,5 +305,35 @@ describe("закупка", () => {
     expect(item.stepGrams).toBeNull();
     expect(order.allowCustom).toBe(true);
     expect(order.title).toBeNull();
+  });
+
+  it("админ видит чужие открытые заказы, а заказы без срока старше 14 дней автозакрываются", () => {
+    const { db, anya, igor } = stage();
+    const mark = createEmployee(db, { displayName: "Марк", inviteToken: "inv-mark" });
+    const oldOrder = createOrder(db, {
+      createdBy: anya.id, placeId: null, title: "Старый", allowCustom: true, note: null, payHint: null, closesAt: null, recipientIds: [anya.id, igor.id],
+    });
+    const at = new Date("2026-10-20T09:00:00Z");
+    db.update(foodOrders).set({ createdAt: new Date(at.getTime() - 15 * 24 * 60 * 60 * 1000) }).where(eq(foodOrders.id, oldOrder.id)).run();
+
+    expect(listOrdersFor(db, { id: mark.id, isAdmin: true }, now).map((o) => o.id)).toContain(oldOrder.id);
+    expect(listOrdersFor(db, mark, now)).toEqual([]);
+
+    expect(closeDueOrders(db, now, at).map((o) => o.id)).toContain(oldOrder.id);
+    expect(getOrder(db, oldOrder.id)?.closedAt).not.toBeNull();
+  });
+
+  it("копии наблюдателей не входят в recipientCount и respondedCount, но видят заказ", () => {
+    const { db, anya, igor } = stage();
+    const observer = createEmployee(db, { displayName: "Марк", inviteToken: "inv-obs" });
+    const order = createOrder(db, {
+      createdBy: anya.id, placeId: null, title: null, allowCustom: true, note: null, payHint: null, closesAt: null,
+      recipientIds: [anya.id, igor.id],
+      copyIds: [observer.id],
+    });
+    const view = orderView(db, order, observer, now)!;
+    expect(view.recipientCount).toBe(2);
+    expect(view.respondedCount).toBe(0);
+    expect(orderView(db, order, anya, now)!.people?.map((p) => p.employeeId)).toEqual([anya.id, igor.id]);
   });
 });

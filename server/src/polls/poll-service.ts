@@ -39,7 +39,14 @@ export function canManage(owner: { createdBy: number }, viewer: Viewer): boolean
 
 export function createPoll(
   db: Db,
-  input: { createdBy: number; question: string; closesAt: string | null; recipientIds: number[]; telegram?: TelegramPollConfig },
+  input: {
+    createdBy: number;
+    question: string;
+    closesAt: string | null;
+    recipientIds: number[];
+    copyIds?: number[];
+    telegram?: TelegramPollConfig;
+  },
 ): Poll {
   return db.transaction((tx) => {
     const poll = tx.insert(polls).values({
@@ -49,9 +56,16 @@ export function createPoll(
       telegramOptions: input.telegram?.options,
       telegramMultiple: input.telegram?.multiple,
     }).returning().get();
+    const primarySet = new Set(input.recipientIds);
     for (const employeeId of input.recipientIds) {
       tx.insert(pollRecipients).values({
-        pollId: poll.id, employeeId, telegramInviteState: input.telegram ? "pending" : null,
+        pollId: poll.id, employeeId, isCopy: false, telegramInviteState: input.telegram ? "pending" : null,
+      }).onConflictDoNothing().run();
+    }
+    for (const employeeId of input.copyIds ?? []) {
+      if (primarySet.has(employeeId)) continue;
+      tx.insert(pollRecipients).values({
+        pollId: poll.id, employeeId, isCopy: true, telegramInviteState: input.telegram ? "pending" : null,
       }).onConflictDoNothing().run();
     }
     return poll;
@@ -78,12 +92,12 @@ export function normalizeQuestion(question: string): string {
  * его отменили нарочно, и новый — не повтор. Регистр сравнивается в JS:
  * `lower()` SQLite кириллицу не понижает.
  */
-export function hasRecentSamePoll(db: Db, createdBy: number, question: string): boolean {
+export function hasRecentSamePoll(db: Db, createdBy: number, question: string, isTelegram = false): boolean {
   const target = normalizeQuestion(question);
-  return db.select({ question: polls.question }).from(polls).where(and(
+  return db.select({ question: polls.question, telegramOptions: polls.telegramOptions }).from(polls).where(and(
     eq(polls.createdBy, createdBy), isNull(polls.cancelledAt),
     gte(polls.createdAt, sql`unixepoch() - ${FOOD_REPEAT_WINDOW_SEC}`),
-  )).all().some((p) => normalizeQuestion(p.question) === target);
+  )).all().some((p) => (p.telegramOptions != null) === isTelegram && normalizeQuestion(p.question) === target);
 }
 
 export function setPollMessageId(db: Db, pollId: number, employeeId: number, messageId: number | null): void {
@@ -165,11 +179,12 @@ export function recordTelegramPollState(db: Db, snapshot: {
   is_closed: boolean;
   total_voter_count: number;
   options: readonly { text: string; voter_count: number }[];
-}): boolean {
+}, fromStopPoll = false): boolean {
   if (!snapshot.is_closed || (snapshot.total_voter_count !== 0 && snapshot.total_voter_count !== 1)) return false;
   const ballot = telegramBallot(db, snapshot.id);
   const options = ballot?.poll.telegramOptions;
-  if (!options || ballot.poll.cancelledAt != null || ballot.poll.telegramManualClosed || options.length !== snapshot.options.length) return false;
+  if (!options || ballot.poll.cancelledAt != null
+      || (!fromStopPoll && ballot.poll.telegramManualClosed) || options.length !== snapshot.options.length) return false;
   if (snapshot.options.some(({ text, voter_count }, index) => text !== options[index] || (voter_count !== 0 && voter_count !== 1))) return false;
   const choices = snapshot.options.flatMap(({ voter_count }, index) => voter_count === 1 ? [index] : []);
   if (Number(choices.length > 0) !== snapshot.total_voter_count || (!ballot.poll.telegramMultiple && choices.length > 1)) return false;
@@ -207,6 +222,7 @@ export function pollRecipientRows(db: Db, pollId: number) {
       telegramChoices: pollRecipients.telegramChoices,
       telegramFinalized: pollRecipients.telegramFinalized,
       telegramInviteState: pollRecipients.telegramInviteState,
+      isCopy: pollRecipients.isCopy,
     })
     .from(pollRecipients)
     .innerJoin(employees, eq(employees.id, pollRecipients.employeeId))
@@ -318,26 +334,35 @@ function telegramPollDelivery(recipients: readonly PollRecipientRow[], open: boo
 }
 
 function summarizeTelegramPoll(poll: Poll, recipients: readonly PollRecipientRow[], viewerId?: number): TelegramPollView {
-  const options = (poll.telegramOptions ?? []).map((text) => ({ text, count: 0 }));
+  const options = (poll.telegramOptions ?? []).map((text) => ({ text, count: 0, voters: [] as string[] }));
   const submitted = recipients.filter(hasTelegramVote);
   for (const row of submitted) {
     for (const choice of row.telegramChoices ?? []) {
       const option = options[choice];
-      if (option) option.count += 1;
+      if (option) {
+        option.count += 1;
+        option.voters.push(row.displayName);
+      }
     }
   }
+  const silent = recipients.filter((r) => !r.isCopy && !hasTelegramVote(r)).map((r) => r.displayName);
+  const finalized = recipients.filter(hasCurrentTelegramBallot).every((r) => r.telegramFinalized);
   const mine = recipients.find((row) => row.employeeId === viewerId && hasCurrentTelegramBallot(row));
   return {
-    options, multiple: poll.telegramMultiple, myOptionIds: mine?.telegramChoices ?? [],
-    votedCount: submitted.length, canVote: mine != null,
+    options,
+    multiple: poll.telegramMultiple,
+    myOptionIds: mine?.telegramChoices ?? [],
+    votedCount: submitted.length,
+    canVote: mine != null,
+    finalized,
+    silent,
   };
 }
 
 export function telegramPollResultText(db: Db, poll: Poll): string {
   const recipients = pollRecipientRows(db, poll.id);
   const { options, votedCount } = summarizeTelegramPoll(poll, recipients);
-  const waiting = poll.closedAt && !poll.telegramManualClosed
-    && recipients.some((row) => hasCurrentTelegramBallot(row) && !row.telegramFinalized);
+  const waiting = poll.closedAt && recipients.some((row) => hasCurrentTelegramBallot(row) && !row.telegramFinalized);
   return [
     `📊 ${waiting ? "Предварительный итог" : "Итоги опроса"}: ${poll.question}`,
     "",
@@ -374,7 +399,14 @@ export function pollView(db: Db, poll: Poll, viewer: Viewer, now: TeamClock): Po
   const creatorName = db.select({ name: employees.displayName }).from(employees)
     .where(eq(employees.id, poll.createdBy)).get()?.name ?? "—";
   const open = telegram ? isTelegramPollOpenAt(poll, now) : isOpenAt(poll, now);
-  const delivery = telegram && manage ? telegramPollDelivery(recipients, open) : undefined;
+  const mainRecipients = recipients.filter((r) => !r.isCopy);
+  const delivery = telegram && manage ? telegramPollDelivery(mainRecipients, open) : undefined;
+  const votedIds = new Set(votes.map((v) => v.employeeId));
+  // Копии наблюдателей не попадают в «Не ответили» и знаменатель `recipientCount`,
+  // но если наблюдатель всё же проголосовал — его голос виден в своей группе.
+  const tallyRecipients = telegram
+    ? mainRecipients.filter((row) => !hasTelegramVote(row))
+    : recipients.filter((r) => !r.isCopy || votedIds.has(r.employeeId));
   return {
     id: poll.id,
     question: poll.question,
@@ -387,8 +419,8 @@ export function pollView(db: Db, poll: Poll, viewer: Viewer, now: TeamClock): Po
     isCreator: poll.createdBy === viewer.id,
     canManage: manage,
     myChoice: votes.find((v) => v.employeeId === viewer.id)?.choice ?? null,
-    tally: pollTally(telegram ? recipients.filter((row) => !hasTelegramVote(row)) : recipients, votes),
-    recipientCount: recipients.length,
+    tally: pollTally(tallyRecipients, votes),
+    recipientCount: mainRecipients.length,
     ...(telegram ? { telegram: { ...telegram, canVote: open && telegram.canVote, ...(delivery ? { delivery } : {}) } } : {}),
   };
 }

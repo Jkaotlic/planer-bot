@@ -18,7 +18,8 @@ const name = z.string().trim().min(1).max(RECIPIENT_GROUP_NAME_MAX);
 const memberIds = z
   .array(z.number().int().positive())
   .max(RECIPIENT_GROUP_MEMBERS_MAX)
-  .transform((ids) => [...new Set(ids)]);
+  .transform((ids) => [...new Set(ids)])
+  .refine((ids) => ids.length >= 1, { message: "Выбери хотя бы одного человека." });
 
 export const recipientGroupInputSchema = z.object({ name, memberIds }).strict();
 export const recipientGroupPatchSchema = z

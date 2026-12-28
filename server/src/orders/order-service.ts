@@ -15,13 +15,18 @@ import { activeMenuItem, menuForOrder } from "./place-service";
 type Viewer = { id: number; isAdmin: boolean };
 
 export function createOrder(db: Db, input: {
-  createdBy: number; placeId: number | null; title: string | null; allowCustom: boolean; note: string | null; payHint: string | null; closesAt: string | null; recipientIds: number[];
+  createdBy: number; placeId: number | null; title: string | null; allowCustom: boolean; note: string | null; payHint: string | null; closesAt: string | null; recipientIds: number[]; copyIds?: number[];
 }): FoodOrder {
   return db.transaction((tx) => {
-    const { recipientIds, ...values } = input;
+    const { recipientIds, copyIds, ...values } = input;
     const order = tx.insert(foodOrders).values(values).returning().get();
+    const primarySet = new Set(recipientIds);
     for (const employeeId of recipientIds) {
-      tx.insert(foodOrderRecipients).values({ orderId: order.id, employeeId }).onConflictDoNothing().run();
+      tx.insert(foodOrderRecipients).values({ orderId: order.id, employeeId, isCopy: false }).onConflictDoNothing().run();
+    }
+    for (const employeeId of copyIds ?? []) {
+      if (primarySet.has(employeeId)) continue;
+      tx.insert(foodOrderRecipients).values({ orderId: order.id, employeeId, isCopy: true }).onConflictDoNothing().run();
     }
     return order;
   });
@@ -63,6 +68,7 @@ export function orderRecipientRows(db: Db, orderId: number) {
     telegramUserId: employees.telegramUserId,
     isActive: employees.isActive,
     messageId: foodOrderRecipients.messageId,
+    isCopy: foodOrderRecipients.isCopy,
   }).from(foodOrderRecipients)
     .innerJoin(employees, eq(employees.id, foodOrderRecipients.employeeId))
     .where(eq(foodOrderRecipients.orderId, orderId))
@@ -245,10 +251,17 @@ export function cancelOrder(db: Db, order: FoodOrder, viewer: Viewer): Result {
   return finish(db, order.id, "cancelledAt") ? { ok: true } : { ok: false, error: "Приём уже закрыт." };
 }
 
-export function closeDueOrders(db: Db, now: TeamClock): FoodOrder[] {
+export const ORDER_OPEN_MAX_DAYS = 14;
+export const ORDER_OPEN_MAX_AGE_MS = ORDER_OPEN_MAX_DAYS * 24 * 60 * 60 * 1000;
+
+export function closeDueOrders(db: Db, now: TeamClock, at: Date = new Date()): FoodOrder[] {
+  const tooOld = new Date(at.getTime() - ORDER_OPEN_MAX_AGE_MS);
   const due = db.select().from(foodOrders).where(and(
-    isNull(foodOrders.closedAt), isNull(foodOrders.cancelledAt), isNotNull(foodOrders.closesAt),
-    lte(foodOrders.closesAt, `${now.date}T${now.time}`),
+    isNull(foodOrders.closedAt), isNull(foodOrders.cancelledAt),
+    or(
+      and(isNotNull(foodOrders.closesAt), lte(foodOrders.closesAt, `${now.date}T${now.time}`)),
+      and(isNull(foodOrders.closesAt), lte(foodOrders.createdAt, tooOld)),
+    ),
   )).all();
   return due.filter((o) => finish(db, o.id, "closedAt"));
 }
@@ -302,6 +315,9 @@ export function orderView(db: Db, order: FoodOrder, viewer: Viewer, now: TeamClo
     .where(eq(foodOrderDeclines.orderId, order.id)).all().map((d) => d.id));
   const place = order.placeId == null ? null : db.select().from(foodPlaces).where(eq(foodPlaces.id, order.placeId)).get() ?? null;
   const responded = new Set([...items.map((i) => i.employeeId), ...declines]);
+  const mainRecipients = recipients.filter((r) => !r.isCopy);
+  const mainIds = new Set(mainRecipients.map((r) => r.employeeId));
+  const respondedMain = [...responded].filter((id) => mainIds.has(id)).length;
   const open = isOpenAt(order, now);
   const mine = items.filter((i) => i.employeeId === viewer.id);
   return {
@@ -326,13 +342,20 @@ export function orderView(db: Db, order: FoodOrder, viewer: Viewer, now: TeamClo
     myItems: mine.map(({ id, name, price, qty, unit, stepGrams }) => ({ id, name, price, qty, unit, stepGrams })),
     myTotal: debtOf(items, viewer.id),
     declined: declines.has(viewer.id),
-    recipientCount: recipients.length,
-    respondedCount: responded.size,
+    recipientCount: mainRecipients.length,
+    respondedCount: respondedMain,
     dishes: dishSummary(items),
     total: orderTotal(items),
     people: manage
-      ? recipients.map((r) => ({ employeeId: r.employeeId, displayName: r.displayName, amount: debtOf(items, r.employeeId), declined: declines.has(r.employeeId),
-          items: dishSummary(items.filter((i) => i.employeeId === r.employeeId)) }))
+      ? recipients
+          .filter((r) => !r.isCopy || responded.has(r.employeeId))
+          .map((r) => ({
+            employeeId: r.employeeId,
+            displayName: r.isActive ? r.displayName : `${r.displayName} (в архиве)`,
+            amount: debtOf(items, r.employeeId),
+            declined: declines.has(r.employeeId),
+            items: dishSummary(items.filter((i) => i.employeeId === r.employeeId)),
+          }))
       : null,
     payment: (() => {
       const progress = orderPayments(db, order);
@@ -351,7 +374,12 @@ export function listOrdersFor(db: Db, viewer: Viewer, now: TeamClock): OrderView
   const mine = db.select({ id: foodOrderRecipients.orderId }).from(foodOrderRecipients)
     .where(eq(foodOrderRecipients.employeeId, viewer.id)).all().map((r) => r.id);
   return db.select().from(foodOrders)
-    .where(or(eq(foodOrders.createdBy, viewer.id), mine.length > 0 ? inArray(foodOrders.id, mine) : undefined))
+    .where(or(
+      eq(foodOrders.createdBy, viewer.id),
+      mine.length > 0 ? inArray(foodOrders.id, mine) : undefined,
+      // Как и в `listPollsFor`: админ — страховка, чтобы закрыть чужой зависший заказ.
+      viewer.isAdmin ? and(isNull(foodOrders.closedAt), isNull(foodOrders.cancelledAt)) : undefined,
+    ))
     .orderBy(desc(foodOrders.id)).limit(20).all()
     .map((o) => orderView(db, o, viewer, now)).filter((v): v is OrderView => v != null);
 }

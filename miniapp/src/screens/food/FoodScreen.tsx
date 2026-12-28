@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { FOOD_NO_PLACES, formatMoney, menuPreview, orderHeadline, orderPaymentProgress, orderStatusLabel } from "@planer/shared";
 import { apiClient, type OrderView, type PlaceView, type PollView } from "../../api/client";
 import { ConfirmButton } from "../../components/ConfirmButton";
+import { CollapsibleArchive } from "../../components/CollapsibleArchive";
 import { useTelegramBack } from "../../lib/telegram-back";
 import { ActionButton, Card, Group, Hint } from "../../ui";
 import type { FoodRoute } from "./food-route";
@@ -61,24 +62,35 @@ export function FoodScreen({ initial, onClose, today }: { initial: FoodRoute; on
       {orders === "error" && (
         <div>Заказы не загрузились. <ActionButton compact kind="quiet" onClick={() => setAttempt((n) => n + 1)}>Повторить</ActionButton></div>
       )}
-      {Array.isArray(orders) && orders.length > 0 && (
-        <Group>
-          {orders.map((o) => {
-            // Формула статуса общая с консолью и экраном заказа — `orderStatusLabel`.
-            const status = [orderStatusLabel(o), orderPaymentProgress(o)].filter(Boolean).join(" · ");
-            return (
-              <Card key={`order-${o.id}`}>
-                <div style={{ fontWeight: 600, fontSize: "var(--app-text-body)" }}>🍱 {orderHeadline(o)}</div>
-                <div style={{ color: "var(--tgui--hint_color)", fontSize: "var(--app-text-meta)" }}>
-                  Собирает {o.creatorName} · {status}
-                </div>
-                {o.myTotal > 0 && <div style={{ fontSize: "var(--app-text-meta)" }}>Твой заказ: {formatMoney(o.myTotal)}</div>}
-                <ActionButton compact onClick={() => setRoute({ view: "order", orderId: o.id })}>Открыть</ActionButton>
-              </Card>
-            );
-          })}
-        </Group>
-      )}
+      {Array.isArray(orders) && orders.length > 0 && (() => {
+        const activeOrders = orders.filter((o) => o.open);
+        const closedOrders = orders.filter((o) => !o.open);
+        const renderOrder = (o: OrderView) => {
+          // Формула статуса общая с консолью и экраном заказа — `orderStatusLabel`.
+          const status = [orderStatusLabel(o), orderPaymentProgress(o)].filter(Boolean).join(" · ");
+          const icon = o.title ? "🛒" : "🍱";
+          return (
+            <Card key={`order-${o.id}`}>
+              <div style={{ fontWeight: 600, fontSize: "var(--app-text-body)" }}>{icon} {orderHeadline(o)}</div>
+              <div style={{ color: "var(--tgui--hint_color)", fontSize: "var(--app-text-meta)" }}>
+                Собирает {o.creatorName} · {status}
+              </div>
+              {o.myTotal > 0 && <div style={{ fontSize: "var(--app-text-meta)" }}>Твой заказ: {formatMoney(o.myTotal)}</div>}
+              <ActionButton compact onClick={() => setRoute({ view: "order", orderId: o.id })}>Открыть</ActionButton>
+            </Card>
+          );
+        };
+        return (
+          <>
+            {activeOrders.length > 0 && <Group>{activeOrders.map(renderOrder)}</Group>}
+            {closedOrders.length > 0 && (
+              <CollapsibleArchive title="Завершённые заказы" items={closedOrders}>
+                {(rows) => <>{rows.map(renderOrder)}</>}
+              </CollapsibleArchive>
+            )}
+          </>
+        );
+      })()}
       {polls === null && orders === null && <Hint>Загружаю…</Hint>}
       {polls === "error" && (
         <div>Не удалось загрузить. <ActionButton compact kind="quiet" onClick={() => setAttempt((n) => n + 1)}>Повторить</ActionButton></div>
@@ -86,9 +98,20 @@ export function FoodScreen({ initial, onClose, today }: { initial: FoodRoute; on
       {Array.isArray(polls) && polls.length === 0 && Array.isArray(orders) && orders.length === 0 && (
         <Hint>Пока ничего не запускали.</Hint>
       )}
-      {Array.isArray(polls) && polls.length > 0 && (
-        <Group>{polls.map((p) => <PollCard key={p.id} poll={p} />)}</Group>
-      )}
+      {Array.isArray(polls) && polls.length > 0 && (() => {
+        const activePolls = polls.filter((p) => p.open);
+        const closedPolls = polls.filter((p) => !p.open);
+        return (
+          <>
+            {activePolls.length > 0 && <Group>{activePolls.map((p) => <PollCard key={p.id} poll={p} />)}</Group>}
+            {closedPolls.length > 0 && (
+              <CollapsibleArchive title="Завершённые опросы" items={closedPolls}>
+                {(rows) => <>{rows.map((p) => <PollCard key={p.id} poll={p} />)}</>}
+              </CollapsibleArchive>
+            )}
+          </>
+        );
+      })()}
     </div>
   );
 }

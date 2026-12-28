@@ -1,4 +1,4 @@
-import { eq } from "drizzle-orm";
+import { and, eq, isNull } from "drizzle-orm";
 import { randomBytes } from "node:crypto";
 import type { Bot } from "grammy";
 import { Hono } from "hono";
@@ -28,7 +28,9 @@ import { unassign } from "../../weekend/weekend-service";
 import { refreshAdminCommands } from "../../bot/bot";
 import type { Config } from "../../config";
 import type { Db } from "../../db/client";
-import { swapRequests, type Employee as EmployeeRow } from "../../db/schema";
+import { foodOrders, swapRequests, type Employee as EmployeeRow } from "../../db/schema";
+import { closeOrderWithMessages } from "../../food/food-close";
+import { deliverFoodCloseMessages } from "../../food/food-close-delivery";
 import { recordAudit } from "../../repo/audit";
 import {
   archiveEmployee,
@@ -401,14 +403,31 @@ export function createEmployeesRoutes(deps: { db: Db; config: Config; bot?: Bot 
       // перевешенные на него с удалённых выше — гаснут тем же админским «отбоем»: их смены
       // ниже уходят в «Не назначено». Перевешенная гаснет только здесь, поэтому письмо одно.
       cancelledHandovers.push(...cancelLiveHandoversOfEmployeeDb(db, id));
-      // 4. Рабочие смены с сегодня — «Не назначено», как и раньше.
+      // 4. Открытые заказы еды, где уходящий был организатором, — закрываем,
+      // чтобы не зависали с кнопками у команды.
+      const openOwnedOrders = db
+        .select()
+        .from(foodOrders)
+        .where(and(eq(foodOrders.createdBy, id), isNull(foodOrders.closedAt), isNull(foodOrders.cancelledAt)))
+        .all();
+      const closedOrderIds: number[] = [];
+      for (const order of openOwnedOrders) {
+        const res = closeOrderWithMessages(db, order, { id: actorId, isAdmin: true }, "closed");
+        if (res.ok) closedOrderIds.push(order.id);
+      }
+      // 5. Рабочие смены с сегодня — «Не назначено», как и раньше.
       const freedShifts = listShiftsByEmployee(db, id).filter((s) => s.date >= today).length;
       const archived = archiveEmployee(db, id, today);
-      return { archived, unassignedWeekend, removedAbsences, freedShifts };
+      return { archived, unassignedWeekend, removedAbsences, freedShifts, closedOrderIds };
     });
-    const { unassignedWeekend, removedAbsences, freedShifts } = done;
+    const { unassignedWeekend, removedAbsences, freedShifts, closedOrderIds } = done;
     const employee = done.archived;
     if (!employee) return c.json({ error: "not_found" }, 404);
+    if (bot) {
+      for (const orderId of closedOrderIds) {
+        await deliverFoodCloseMessages(db, bot, `order:${orderId}`);
+      }
+    }
     recordAudit(db, "employee_archived", actorId, {
       employeeId: id, displayName: employee.displayName, freedShifts, expiredSwaps: pending.length, removedAbsences, unassignedWeekend,
     });

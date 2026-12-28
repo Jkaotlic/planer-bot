@@ -40,11 +40,15 @@ export interface CreatePollInput {
 }
 
 export interface TelegramPollView {
-  options: { text: string; count: number }[];
+  options: { text: string; count: number; voters?: string[] }[];
   multiple: boolean;
   myOptionIds: number[];
   votedCount: number;
   canVote: boolean;
+  /** Все ли актуальные карточки уже получили финальное состояние от Telegram. */
+  finalized?: boolean;
+  /** Кто из основных адресатов (без авто-копий наблюдателей) ещё не ответил. */
+  silent?: string[];
   delivery?: TelegramPollDeliveryView;
 }
 

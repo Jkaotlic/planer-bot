@@ -75,7 +75,7 @@ async function deliverReadyMessages(db: Db, bot: Bot, scope: Scope | undefined, 
       if (message.messageId != null) {
         if (message.stopPoll) {
           const result = await bot.api.stopPoll(message.telegramUserId, message.messageId, { reply_markup: { inline_keyboard: [] } });
-          if (result?.is_closed && Array.isArray(result.options)) recordTelegramPollState(db, result);
+          if (result?.is_closed && Array.isArray(result.options)) recordTelegramPollState(db, result, true);
         } else {
           await bot.api.editMessageReplyMarkup(message.telegramUserId, message.messageId, { reply_markup: new InlineKeyboard() });
         }

@@ -133,6 +133,8 @@ export function AdminAnnounce() {
       setConfirming(false);
       setText("");
       setSelectedIds(new Set());
+      setPreset(null);
+      setGroupId(null);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Не удалось отправить");
       setConfirming(false);

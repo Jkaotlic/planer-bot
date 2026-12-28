@@ -6,7 +6,7 @@ import { eq } from "drizzle-orm";
 import { POLL_OPEN_MAX_DAYS, telegramPollConfigSchema } from "@planer/shared";
 import type { Db } from "../db/client";
 import {
-  cancelPoll, castVote, closeDuePolls, closePoll, createPoll, getPoll, listPollsFor, pollView,
+  cancelPoll, castVote, closeDuePolls, closePoll, createPoll, getPoll, hasRecentSamePoll, listPollsFor, pollView,
   hasTelegramPollFinalState, recordTelegramPollAnswer, recordTelegramPollState, setTelegramPollMessage,
   telegramPollResultText, voteOf,
 } from "./poll-service";
@@ -81,8 +81,13 @@ describe("встроенный опрос Telegram", () => {
     expect(recordTelegramPollAnswer(db, "b", 101, [1], now)).toBe(true);
     expect(recordTelegramPollAnswer(db, "b", 101, [2], now)).toBe(true);
     expect(pollView(db, getPoll(db, poll.id)!, igor, now)?.telegram).toEqual({
-      options: [{ text: "Салат", count: 1 }, { text: "Суп", count: 0 }, { text: "Паста", count: 2 }],
+      options: [
+        { text: "Салат", count: 1, voters: ["Аня"] },
+        { text: "Суп", count: 0, voters: [] },
+        { text: "Паста", count: 2, voters: ["Аня", "Игорь"] },
+      ],
       multiple: true, myOptionIds: [2], votedCount: 2, canVote: true,
+      finalized: false, silent: [],
     });
     expect(recordTelegramPollAnswer(db, "a", 100, [], now)).toBe(true);
     expect(pollView(db, poll, anya, now)?.telegram).toMatchObject({ myOptionIds: [], votedCount: 1 });
@@ -229,5 +234,28 @@ describe("вид опроса", () => {
     const { db, anya, mark } = stage();
     for (let i = 0; i < 20; i += 1) createPoll(db, { createdBy: mark.id, question: `Чужой ${i}`, closesAt: null, recipientIds: [mark.id] });
     expect(listPollsFor(db, anya, now).map((p) => p.question)).toEqual(["Пицца в пятницу?"]);
+  });
+
+  it("hasRecentSamePoll учитывает формат опроса (Telegram vs кнопки)", () => {
+    const { db, anya } = stage();
+    expect(hasRecentSamePoll(db, anya.id, "Пицца в пятницу?", false)).toBe(true);
+    expect(hasRecentSamePoll(db, anya.id, "Пицца в пятницу?", true)).toBe(false);
+  });
+
+  it("копии наблюдателей не входят в знаменатель recipientCount и список silent", () => {
+    const db = makeTestDb();
+    const anya = person(db, "Аня", 100);
+    const igor = person(db, "Игорь", 101);
+    const observer = person(db, "Марк", 102);
+    const poll = createPoll(db, {
+      createdBy: anya.id,
+      question: "Кофе?",
+      closesAt: null,
+      recipientIds: [anya.id, igor.id],
+      copyIds: [observer.id],
+    });
+    const view = pollView(db, poll, observer, now)!;
+    expect(view.recipientCount).toBe(2);
+    expect(view.tally.silent).toEqual(["Аня", "Игорь"]);
   });
 });

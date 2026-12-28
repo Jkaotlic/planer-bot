@@ -121,7 +121,7 @@ export function createOrderRoutes(deps: { db: Db; config: Config; bot?: Bot }): 
     if (place && place.menu.length === 0 && !parsed.data.allowCustom) {
       return c.json({ error: "Без меню нужны свои позиции — иначе заказать будет нечего." }, 400);
     }
-    const { reachable, unreachable } = resolveAudience(db, parsed.data.audience, viewer.id, now.date);
+    const { reachable, copies, unreachable } = resolveAudience(db, parsed.data.audience, viewer.id, now.date);
     if (reachable.length < 2) return c.json({ error: "Некому отправить: в списке никого, кроме тебя." }, 409);
     // Название — часть ключа, как и в `hasRecentSameOrder`: «Икра» и «Вода» из одного
     // места — два сбора. Пустое название схема уже свела к null, и null = null.
@@ -138,7 +138,7 @@ export function createOrderRoutes(deps: { db: Db; config: Config; bot?: Bot }): 
     try {
       order = createOrder(db, {
         createdBy: viewer.id, placeId: parsed.data.placeId, title: parsed.data.title, allowCustom: parsed.data.allowCustom, note: parsed.data.note, payHint: parsed.data.payHint,
-        closesAt, recipientIds: reachable.map((e) => e.id),
+        closesAt, recipientIds: reachable.map((e) => e.id), copyIds: copies.map((e) => e.id),
       });
       delivered = await sendOrderInvites(bot, db, order, now, config.publicUrl);
     } finally {
@@ -150,7 +150,7 @@ export function createOrderRoutes(deps: { db: Db; config: Config; bot?: Bot }): 
     // это прямо, а не «Заказ отправлен»: иначе организатор ждёт ответов, которых не будет.
     // Считаются только коллеги: своё письмо создатель получает почти всегда, и с ним
     // «дошло 1» означало бы «дошло себе», а ответов от себя не ждут.
-    const colleagues = orderRecipientRows(db, order.id).filter((r) => r.employeeId !== viewer.id);
+    const colleagues = orderRecipientRows(db, order.id).filter((r) => r.employeeId !== viewer.id && !r.isCopy);
     const deliveredToNobody = colleagues.length > 0 && colleagues.every((r) => r.messageId == null);
     // «Отправлено коллегам: N» — по той же причине без своего письма: оно обещало бы
     // на один ответ больше. Журнал выше хранит все письма — рядом с ним `recipients`

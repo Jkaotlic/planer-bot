@@ -22,7 +22,7 @@ export function resolveAudience(
   audience: TeamAudience,
   creatorId: number,
   today: string,
-): { reachable: Employee[]; unreachable: string[] } {
+): { reachable: Employee[]; copies: Employee[]; unreachable: string[] } {
   const active = listActive(db);
   const byId = new Map(active.map((e) => [e.id, e]));
 
@@ -36,29 +36,36 @@ export function resolveAudience(
     picked = audience.employeeIds;
   }
 
+  const explicitlyPicked = audience.kind === "picked";
   const ordered = [creatorId, ...picked.filter((id) => id !== creatorId)];
   const seen = new Set<number>();
   const reachable: Employee[] = [];
+  const copies: Employee[] = [];
   const unreachable: string[] = [];
   for (const id of ordered) {
     if (seen.has(id)) continue;
     seen.add(id);
     const e = byId.get(id);
     if (!e) continue;
+    // Наблюдатель при «вся команда» / «на смене» (если не создатель) получает
+    // копию, а не обязательный голос: он не ломает порог >= 2, знаменатель и не
+    // получает дожимы «не ответили». При ручном выборе — обычный адресат.
+    if (!explicitlyPicked && e.isObserver && e.id !== creatorId) {
+      if (e.telegramUserId != null) copies.push(e);
+      continue;
+    }
     if (e.telegramUserId == null) unreachable.push(e.displayName);
     else reachable.push(e);
   }
   // Observers get a copy of every poll and order, whoever it was addressed to — the
   // owner's decision of 2026-10-06: they watch the team, and «on shift» or a hand-picked
-  // list silently left them out. Added after the chosen people so the order of the
-  // creator's report stays as picked. An unlinked observer was not asked for, so their
-  // absence is not reported to the creator as «unreachable».
+  // list silently left them out. Kept in `copies` so they never skew counts or reminders.
   for (const e of active) {
     if (!e.isObserver || seen.has(e.id) || e.telegramUserId == null) continue;
     seen.add(e.id);
-    reachable.push(e);
+    copies.push(e);
   }
-  return { reachable, unreachable };
+  return { reachable, copies, unreachable };
 }
 
 export interface AudienceCandidate {

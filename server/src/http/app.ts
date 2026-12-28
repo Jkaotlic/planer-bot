@@ -689,15 +689,18 @@ export function createApp(deps: AppDeps): Hono<Env> {
     }
 
     const senderId = c.get("auth").employeeId;
+    const audienceKey = audience.kind === "all"
+      ? "all"
+      : [...new Set(audience.employeeIds)].sort((a, b) => a - b).join(",");
     // Рассылка идёт внутри запроса — до двадцати секунд на человека при плохой
     // сети. Релей обрывал долгий ответ, отправитель видел ошибку и жал ещё раз,
     // и команда получала объявление дважды. У сборов и вакантных выходных такой
     // замок заведён после тех же двойных рассылок.
-    const key = `${senderId}\u0000${text}`;
+    const key = `${senderId}\u0000${audienceKey}\u0000${text}`;
     if (announcementsInFlight.has(key)) {
       return c.json({ error: "Это объявление ещё рассылается — дождись, пока оно уйдёт" }, 409);
     }
-    const recent = lastDeliveredAnnouncementAt(db, senderId, text, new Date(Date.now() - ANNOUNCEMENT_REPEAT_WINDOW_MS));
+    const recent = lastDeliveredAnnouncementAt(db, senderId, text, new Date(Date.now() - ANNOUNCEMENT_REPEAT_WINDOW_MS), audienceKey);
     if (recent) {
       return c.json({ error: "Такое объявление уже ушло — повтор разрешён через 10 минут" }, 409);
     }
@@ -711,6 +714,7 @@ export function createApp(deps: AppDeps): Hono<Env> {
     recordAudit(db, "announcement_sent", senderId, {
       text,
       audience: audience.kind === "all" ? "all" : "picked",
+      audienceKey,
       delivered: result.delivered,
       intended: result.intended,
       unreachable: result.unreachable,

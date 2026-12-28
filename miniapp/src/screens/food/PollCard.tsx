@@ -67,16 +67,28 @@ export function PollCard({ poll: initial }: { poll: PollView }) {
           </div>}
           {deliveryText && <div style={{ color: "var(--tgui--hint_color)", fontSize: "var(--app-text-meta)", overflowWrap: "anywhere" }}>{deliveryText}</div>}
           <ul role="list" aria-label="Общий итог" style={{ display: "grid", gap: 6, margin: 0, padding: 0, listStyle: "none" }}>
-            {telegram.options.map(({ text, count }, index) => (
-              <li key={text} style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr) auto", gap: 8, overflowWrap: "anywhere" }}>
-                <span>{text}{telegram.myOptionIds.includes(index) && <small style={{ color: "var(--tgui--hint_color)" }}> · Твой выбор</small>}</span>
-                <strong>{count}</strong>
+            {telegram.options.map(({ text, count, voters }, index) => (
+              <li key={text} style={{ display: "grid", gap: 2, overflowWrap: "anywhere" }}>
+                <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr) auto", gap: 8 }}>
+                  <span>{text}{telegram.myOptionIds.includes(index) && <small style={{ color: "var(--tgui--hint_color)" }}> · Твой выбор</small>}</span>
+                  <strong>{count}</strong>
+                </div>
+                {voters && voters.length > 0 && (
+                  <span style={{ color: "var(--tgui--hint_color)", fontSize: "var(--app-text-meta)" }}>{voters.join(", ")}</span>
+                )}
               </li>
             ))}
           </ul>
+          {telegram.silent && telegram.silent.length > 0 && (
+            <div style={{ color: "var(--tgui--hint_color)", fontSize: "var(--app-text-meta)", overflowWrap: "anywhere" }}>
+              Не ответили — {telegram.silent.length}: {telegram.silent.join(", ")}
+            </div>
+          )}
           <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 8 }}>
             <div role="status" style={{ color: "var(--tgui--hint_color)", fontSize: "var(--app-text-meta)" }}>Ответили: {telegram.votedCount}</div>
-            {poll.open && <ActionButton compact kind="quiet" disabled={busy} onClick={refresh}>Обновить итог</ActionButton>}
+            {(poll.open || telegram.finalized === false) && (
+              <ActionButton compact kind="quiet" disabled={busy} onClick={refresh}>Обновить итог</ActionButton>
+            )}
           </div>
         </>
       ) : (

@@ -78,16 +78,24 @@ export function PollCard({ poll: initial }: { poll: PollView }) {
           </div>}
           {deliveryText && <div className="food-meta">{deliveryText}</div>}
           <ul className="food-poll-results" aria-label="Общий итог">
-            {telegram.options.map(({ text, count }, index) => (
+            {telegram.options.map(({ text, count, voters }, index) => (
               <li key={text}>
-                <span>{text}{telegram.myOptionIds.includes(index) && <small className="food-meta"> · Твой выбор</small>}</span>
+                <div>
+                  <span>{text}{telegram.myOptionIds.includes(index) && <small className="food-meta"> · Твой выбор</small>}</span>
+                  {voters && voters.length > 0 && <div className="food-meta">{voters.join(", ")}</div>}
+                </div>
                 <strong>{count}</strong>
               </li>
             ))}
           </ul>
+          {telegram.silent && telegram.silent.length > 0 && (
+            <div className="food-meta">Не ответили — {telegram.silent.length}: {telegram.silent.join(", ")}</div>
+          )}
           <div className="food-poll-controls">
             <div className="food-meta" role="status">Ответили: {telegram.votedCount}</div>
-            {poll.open && <button type="button" className="btn btn-quiet btn-compact" disabled={busy} onClick={() => void refresh()}>Обновить итог</button>}
+            {(poll.open || telegram.finalized === false) && (
+              <button type="button" className="btn btn-quiet btn-compact" disabled={busy} onClick={() => void refresh()}>Обновить итог</button>
+            )}
           </div>
         </div>
       )}

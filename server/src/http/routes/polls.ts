@@ -3,7 +3,7 @@ import type { Bot } from "grammy";
 import { z } from "zod";
 import {
   POLL_QUESTION_MAX, POLL_TELEGRAM_QUESTION_MAX, closesAtFromTime, isOpenAt, pollChoiceSchema,
-  teamAudienceSchema, telegramPollConfigSchema, timeStr,
+  shiftStartMs, teamAudienceSchema, telegramPollConfigSchema, timeStr,
 } from "@planer/shared";
 import type { Config } from "../../config";
 import type { Db } from "../../db/client";
@@ -13,7 +13,7 @@ import { teamNow } from "../../util/team-time";
 import { requireAuth, type Env } from "../middleware";
 import { jsonBody } from "../json-body";
 import {
-  canManage, castVote, createPoll, getPoll, hasRecentSamePoll, listPollsFor, normalizeQuestion, pollRecipientRows, pollView,
+  canManage, castVote, createPoll, getPoll, hasRecentSamePoll, isTelegramPollOpenAt, listPollsFor, normalizeQuestion, pollRecipientRows, pollView,
 } from "../../polls/poll-service";
 import { redrawPollMessage, remindSilent, sendPollInvites } from "../../polls/poll-messenger";
 import { closePollWithMessages } from "../../food/food-close";
@@ -73,15 +73,24 @@ export function createPollRoutes(deps: { db: Db; config: Config; bot?: Bot }): H
     // всегда впереди, и опрос не может родиться закрытым. Поэтому отказа «время
     // уже прошло», как у заказов, здесь больше нет.
     const closesAt = closesAtFromTime(parsed.data.closesTime, now);
+    if (parsed.data.telegram && closesAt != null) {
+      const [date, start] = closesAt.split("T");
+      const closeMs = shiftStartMs({ date: date!, start: start! }, config.teamTz);
+      // Сравниваем с точным `Date.now()` (в `now.time` нет секунд): Telegram требует
+      // запас для close_date, и меньше минуты карточки не успеют уйти до закрытия.
+      if (closeMs - Date.now() < 60_000) {
+        return c.json({ error: "Для опроса Telegram укажи время хотя бы на минуту вперёд." }, 400);
+      }
+    }
     if (!bot) return c.json({ error: "Бот не запущен — рассылка недоступна" }, 503);
     const viewer = viewerOf(c);
-    const { reachable, unreachable } = resolveAudience(db, parsed.data.audience, viewer.id, now.date);
+    const { reachable, copies, unreachable } = resolveAudience(db, parsed.data.audience, viewer.id, now.date);
     if (reachable.length < 2) return c.json({ error: "Некому отправить: в списке никого, кроме тебя." }, 409);
-    const key = `${viewer.id}\u0000${normalizeQuestion(parsed.data.question)}`;
+    const key = `${viewer.id}\u0000${parsed.data.telegram ? "tg" : "btn"}\u0000${normalizeQuestion(parsed.data.question)}`;
     if (inFlight.has(key)) return c.json({ error: "Рассылка уже идёт — подожди." }, 409);
     // Замок живёт только пока идёт рассылка; повтор ПОСЛЕ неё (ответ потерялся
     // по дороге, а письма дошли) ловит окно по базе.
-    if (hasRecentSamePoll(db, viewer.id, parsed.data.question)) {
+    if (hasRecentSamePoll(db, viewer.id, parsed.data.question, parsed.data.telegram != null)) {
       const error = parsed.data.telegram
         ? "Такой опрос уже создан. Проверь его в разделе «Заказы и опросы»."
         : "Такой уже разослан пару минут назад — проверь чат.";
@@ -96,6 +105,7 @@ export function createPollRoutes(deps: { db: Db; config: Config; bot?: Bot }): H
         question: parsed.data.question,
         closesAt,
         recipientIds: reachable.map((e) => e.id),
+        copyIds: copies.map((e) => e.id),
         telegram: parsed.data.telegram,
       });
       delivered = await sendPollInvites(bot, db, poll, now, config.teamTz);
@@ -103,10 +113,9 @@ export function createPollRoutes(deps: { db: Db; config: Config; bot?: Bot }): H
       inFlight.delete(key);
     }
     recordAudit(db, "poll_created", viewer.id, { pollId: poll.id, question: poll.question, recipients: reachable.length, delivered });
-    // В ответе — только коллеги, как у сбора: письмо самому создателю голосов не
-    // соберёт, и «Отправлено коллегам: N» с ним было бы на одного больше. Журнал выше
-    // хранит все письма — его `recipients` тоже считает создателя.
-    const colleagues = pollRecipientRows(db, poll.id).filter((r) => r.employeeId !== viewer.id);
+    // В ответе — только основные коллеги (без создателя и авто-копий наблюдателей):
+    // письмо самому создателю и копии наблюдателям ответов не собирают.
+    const colleagues = pollRecipientRows(db, poll.id).filter((r) => r.employeeId !== viewer.id && !r.isCopy);
     const received = new Set(colleagues.filter((r) =>
       r.messageId != null && r.telegramPollId != null && r.telegramPollChatId === r.telegramUserId).map(r => r.employeeId));
     const deliveredToColleagues = poll.telegramOptions == null
@@ -162,7 +171,8 @@ export function createPollRoutes(deps: { db: Db; config: Config; bot?: Bot }): H
     if (!poll || !pollView(db, poll, viewer, now)) return c.json({ error: NOT_FOUND }, 404);
     if (!canManage(poll, viewer)) return c.json({ error: "Напомнить может только тот, кто запустил опрос." }, 409);
     if (poll.cancelledAt != null) return c.json({ error: "Опрос отменён — напоминать не о чем." }, 409);
-    if (!isOpenAt(poll, now)) return c.json({ error: "Опрос закрыт — напоминать уже не о чем." }, 409);
+    const pollOpen = poll.telegramOptions ? isTelegramPollOpenAt(poll, now) : isOpenAt(poll, now);
+    if (!pollOpen) return c.json({ error: "Опрос закрыт — напоминать уже не о чем." }, 409);
     if (!bot) return c.json({ error: "Бот не запущен — рассылка недоступна" }, 503);
     if (remindsInFlight.has(poll.id)) return c.json({ error: "Рассылка уже идёт — подожди." }, 409);
     remindsInFlight.add(poll.id);
