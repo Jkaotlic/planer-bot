@@ -31,8 +31,8 @@ export function ConfirmButton({
     );
   }
   return (
-    <span role="group" aria-label={question} style={{ display: "inline-flex", flexWrap: "wrap", alignItems: "center", gap: 8 }}>
-      <span style={{ fontSize: 13 }}>{question}</span>
+    <span className="confirm-group" role="group" aria-label={question}>
+      <span className="confirm-question">{question}</span>
       <button
         type="button"
         className="btn btn-danger"

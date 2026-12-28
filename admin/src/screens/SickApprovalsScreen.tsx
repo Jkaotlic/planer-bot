@@ -28,7 +28,9 @@ export function SickApprovalsScreen({ onChanged }: { onChanged?: () => void }) {
   // Сообщение стоит над списком, а кнопку нажимали где-то внизу длинного списка —
   // без прокрутки отказ остался бы за краем экрана. `?.`: jsdom не знает scrollIntoView.
   useEffect(() => {
-    if (notice) noticeRef.current?.scrollIntoView?.({ block: "nearest", behavior: "smooth" });
+    if (!notice) return;
+    const reduce = typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+    noticeRef.current?.scrollIntoView?.({ block: "nearest", behavior: reduce ? "auto" : "smooth" });
   }, [notice]);
 
   useEffect(() => {

@@ -279,6 +279,7 @@ function ChecklistCard({
                 <button
                   key={template.id}
                   type="button"
+                  aria-pressed={on}
                   className={`category-option${on ? " selected" : ""}`}
                   disabled={busy}
                   onClick={() =>

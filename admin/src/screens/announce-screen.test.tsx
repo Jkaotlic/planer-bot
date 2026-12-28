@@ -326,9 +326,9 @@ describe("AnnounceScreen: кнопки групп", () => {
     const el = await mount();
     expect(el.querySelector("[data-testid=group-row]")).not.toBeNull();
     act(() => buttonByText(el, "ЧИП 5-й этаж").click());
-    expect(buttonByText(el, "ЧИП 5-й этаж").className).toContain("btn-primary");
+    expect(buttonByText(el, "ЧИП 5-й этаж").getAttribute("aria-pressed")).toBe("true");
     await act(async () => checkboxIn(pickerRow(el, "Аня")).click());
-    expect(buttonByText(el, "ЧИП 5-й этаж").className).not.toContain("btn-primary");
+    expect(buttonByText(el, "ЧИП 5-й этаж").getAttribute("aria-pressed")).toBe("false");
   });
 
   it("без групп и при сбое загрузки ряда нет, экран работает", async () => {

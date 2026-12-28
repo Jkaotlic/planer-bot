@@ -216,7 +216,8 @@ export function AnnounceScreen() {
             <button
               key={g.id}
               type="button"
-              className={`btn announce-group-chip ${audienceMode === "picked" && groupId === g.id ? "btn-primary" : "btn-secondary"}`}
+              aria-pressed={audienceMode === "picked" && groupId === g.id}
+              className={`btn announce-group-chip btn-secondary${audienceMode === "picked" && groupId === g.id ? " is-selected" : ""}`}
               disabled={sending}
               onClick={() => pickGroup(g)}
             >

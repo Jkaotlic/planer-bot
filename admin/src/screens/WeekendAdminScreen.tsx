@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { useDialogA11y } from "../lib/use-dialog-a11y";
 import { ENTRY_LOCATION_MAX, ENTRY_NOTE_MAX, ENTRY_TITLE_MAX } from "@planer/shared";
 import { apiClient, type AdminSlotView, type PayrollRow, type SlotInterest } from "../api/client";
 import { initialsOf, personPalette, pluralizeRu } from "../lib/people";
@@ -418,30 +419,32 @@ function PayrollSection() {
       ) : rows.length === 0 ? (
         <div className="employees-empty">За выбранный период нет подтверждённых смен.</div>
       ) : (
-        <table className="weekend-payroll-table">
-          <thead>
-            <tr>
-              <th>Работник</th>
-              <th>Дата</th>
-              <th className="num">Часы</th>
-            </tr>
-          </thead>
-          <tbody>
-            {rows.map((r, i) => (
-              <tr key={`${r.employeeId}-${r.date}-${i}`}>
-                <td>{r.employeeName}</td>
-                <td>{formatDayLabel(r.date)}</td>
-                <td className="num">{r.hours}</td>
+        <div className="journal-table-scroll" tabIndex={0} role="region" aria-label="Учёт часов за выходные">
+          <table className="weekend-payroll-table">
+            <thead>
+              <tr>
+                <th>Работник</th>
+                <th>Дата</th>
+                <th className="num">Часы</th>
               </tr>
-            ))}
-          </tbody>
-          <tfoot>
-            <tr>
-              <td colSpan={2}>Итого</td>
-              <td className="num">{totalHours}</td>
-            </tr>
-          </tfoot>
-        </table>
+            </thead>
+            <tbody>
+              {rows.map((r, i) => (
+                <tr key={`${r.employeeId}-${r.date}-${i}`}>
+                  <td>{r.employeeName}</td>
+                  <td>{formatDayLabel(r.date)}</td>
+                  <td className="num">{r.hours}</td>
+                </tr>
+              ))}
+            </tbody>
+            <tfoot>
+              <tr>
+                <td colSpan={2}>Итого</td>
+                <td className="num">{totalHours}</td>
+              </tr>
+            </tfoot>
+          </table>
+        </div>
       )}
     </section>
   );
@@ -458,13 +461,14 @@ function PostSlotDialog({ onCancel, onCreated, onError }: { onCancel: () => void
   const [saving, setSaving] = useState(false);
   const [localError, setLocalError] = useState<string | null>(null);
 
+  useDialogA11y(onCancel, saving);
   async function submit() {
     if (!date) {
-      setLocalError("Укажите дату");
+      setLocalError("Укажи дату");
       return;
     }
     if (!start || !end) {
-      setLocalError("Укажите время начала и конца");
+      setLocalError("Укажи время начала и конца");
       return;
     }
     setSaving(true);
@@ -483,9 +487,9 @@ function PostSlotDialog({ onCancel, onCreated, onError }: { onCancel: () => void
 
   return (
     <div className="panel-overlay" onClick={onCancel}>
-      <div className="panel" onClick={(e) => e.stopPropagation()}>
+      <div className="panel" role="dialog" aria-modal="true" aria-labelledby="post-slot-title" onClick={(e) => e.stopPropagation()}>
         <div className="panel-header">
-          <span className="panel-title">Открыть смену на выходной</span>
+          <span id="post-slot-title" className="panel-title">Открыть смену на выходной</span>
           <button type="button" className="panel-close" onClick={onCancel} aria-label="Закрыть">
             ×
           </button>

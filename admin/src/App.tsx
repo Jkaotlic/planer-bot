@@ -716,6 +716,11 @@ export function App() {
               weekLabel={weekLabel}
               onPrevWeek={() => setWeekMonday((m) => addDays(m, -7))}
               onNextWeek={() => setWeekMonday((m) => addDays(m, 7))}
+              onToday={
+                teamToday && toISODate(weekMonday) !== toISODate(mondayOf(parseISODate(teamToday)))
+                  ? () => setWeekMonday(mondayOf(parseISODate(teamToday)))
+                  : undefined
+              }
               onAddEntry={() => openAddPanel(activeEmployees[0]?.id ?? null, weekDates[0]!)}
               onFillWeek={() => {
                 setScreenNotice(null);
@@ -724,7 +729,9 @@ export function App() {
               onImportRoster={() => rosterFileInput.current?.click()}
               onExportRoster={() => void exportRoster()}
             />
-            <PersonSearch value={scheduleQuery} onChange={setScheduleQuery} count={activeEmployees.length} />
+            <div className="schedule-search">
+              <PersonSearch value={scheduleQuery} onChange={setScheduleQuery} count={activeEmployees.length} />
+            </div>
             <input
               ref={rosterFileInput}
               className="visually-hidden"
@@ -886,8 +893,14 @@ export function App() {
       )}
 
       {rosterImport && activeEmployees && (
-        <div className="panel-overlay" onClick={() => !rosterImport.busy && setRosterImport(null)}>
-          <section className="panel roster-import-panel" onClick={(event) => event.stopPropagation()} aria-modal="true" role="dialog">
+        <div
+          className="panel-overlay"
+          onClick={() => !rosterImport.busy && setRosterImport(null)}
+          onKeyDown={(event) => {
+            if (event.key === "Escape" && !rosterImport.busy) setRosterImport(null);
+          }}
+        >
+          <section className="panel roster-import-panel" onClick={(event) => event.stopPropagation()} aria-modal="true" role="dialog" aria-label="Загрузка расписания из CSV" tabIndex={-1}>
             <div className="panel-header">
               <div>
                 <div className="panel-title">Загрузка расписания из CSV</div>

@@ -5,6 +5,7 @@ import {
 } from "@planer/shared";
 import { apiClient } from "../../api/client";
 import { AudiencePicker } from "./AudiencePicker";
+import { Segmented } from "../../components/Segmented";
 import { useAuthRequired } from "../../auth-required";
 import { failureText } from "./food-errors";
 
@@ -73,12 +74,15 @@ export function PollForm({ onDone, onCancel }: { onDone(): void; onCancel(): voi
   return (
     <div className="employees-screen employees-screen-form food-form">
       <h2 className="employees-title">Новый опрос</h2>
-      <div className="food-poll-controls" role="group" aria-label="Формат опроса">
-        <button type="button" className={`btn ${telegramMode ? "btn-secondary" : "btn-primary"}`} aria-pressed={!telegramMode}
-          disabled={busy} onClick={() => setTelegramMode(false)}>Быстрый опрос</button>
-        <button type="button" className={`btn ${telegramMode ? "btn-primary" : "btn-secondary"}`} aria-pressed={telegramMode}
-          disabled={busy} onClick={() => setTelegramMode(true)}>Опрос Telegram</button>
-      </div>
+      <Segmented
+        aria-label="Формат опроса"
+        options={[
+          { key: "quick", label: "Быстрый опрос" },
+          { key: "telegram", label: "Опрос Telegram" },
+        ]}
+        value={telegramMode ? "telegram" : "quick"}
+        onChange={(next) => { if (!busy) setTelegramMode(next === "telegram"); }}
+      />
       <label className="birthday-label">
         Вопрос
         <textarea rows={3} aria-label="Вопрос" placeholder="Корпоратив в пятницу?" maxLength={questionMax}
@@ -92,7 +96,7 @@ export function PollForm({ onDone, onCancel }: { onDone(): void; onCancel(): voi
             <div key={option.id} className="food-poll-option">
               <label className="birthday-label">
                 Вариант {index + 1}
-                <input aria-label={`Вариант ${index + 1}`} value={option.text} maxLength={POLL_TELEGRAM_OPTION_MAX} disabled={busy}
+                <input type="text" aria-label={`Вариант ${index + 1}`} value={option.text} maxLength={POLL_TELEGRAM_OPTION_MAX} disabled={busy}
                   onChange={(e) => setOptions(options.map((item) => item.id === option.id ? { ...item, text: e.target.value } : item))} />
               </label>
               {options.length > 2 && (

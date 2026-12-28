@@ -60,8 +60,8 @@ export function heatLevel(value: number, max: number): 0 | 1 | 2 | 3 | 4 {
  * невидимы. Цвет вида остаётся меткой в заголовке. rgba, а не color-mix: бандл
  * обязан открываться на iOS 14.
  */
-const GROUP_RGB: Record<ShiftCountsGroup, string> = { shift: "51, 144, 236", duty: "245, 140, 30", other: "118, 123, 135" };
-const LEVEL_ALPHA = [0, 0.14, 0.28, 0.46, 0.66];
+const GROUP_RGB: Record<ShiftCountsGroup, string> = { shift: "51, 144, 236", duty: "245, 140, 30", other: "100, 128, 168" };
+const LEVEL_ALPHA = [0, 0.12, 0.22, 0.34, 0.48];
 
 export function heatBackground(group: ShiftCountsGroup, level: number): string {
   const alpha = LEVEL_ALPHA[level] ?? 0;

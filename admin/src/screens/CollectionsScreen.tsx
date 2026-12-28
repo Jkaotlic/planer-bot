@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { ConfirmButton } from "../components/ConfirmButton";
 import { useTeamToday } from "../lib/team-today";
 import {
   autoSendLabel,
@@ -513,7 +514,7 @@ function CollectionFields({
         <textarea
           rows={4}
           aria-label="Свой текст"
-          placeholder="Оставь пустым — уйдёт текст ниже"
+          placeholder="Оставь пустым — уйдёт шаблонный текст"
           maxLength={COLLECTION_TEXT_MAX}
           value={messageText}
           disabled={busy}
@@ -886,9 +887,14 @@ function CollectionEditor({
             осмысленной. Раунд дня рождения не удаляется вовсе — он выведен из
             даты рождения, и следующий проход завёл бы его заново. */}
         {!isBirthday && collection.sendCount === 0 && (
-          <button type="button" className="btn btn-danger" disabled={busy} onClick={() => void handleDelete()}>
-            {deleting ? "Удаляю…" : "Удалить сбор"}
-          </button>
+          <ConfirmButton
+            className="btn btn-danger"
+            label={deleting ? "Удаляю…" : "Удалить сбор"}
+            question="Удалить сбор? Это нельзя отменить."
+            confirmLabel="Да, удалить"
+            disabled={busy}
+            onConfirm={() => void handleDelete()}
+          />
         )}
       </div>
 
@@ -998,7 +1004,8 @@ function PaymentsBlock({ collectionId, canRemind }: { collectionId: number; canR
           <button
             key={row.employeeId}
             type="button"
-            className="btn btn-secondary"
+            className={`btn btn-secondary payment-toggle${row.paid ? " is-paid" : ""}`}
+            aria-pressed={row.paid}
             data-testid={`payment-toggle-${row.employeeId}`}
             disabled={busy}
             onClick={() => toggle(row)}
@@ -1331,7 +1338,7 @@ function BirthdayEditor({ birthday, today, onChanged, onSent }: Omit<RowProps, "
             Свой текст — необязательно
             <textarea
               rows={4}
-              placeholder="Оставь пустым — уйдёт текст ниже"
+              placeholder="Оставь пустым — уйдёт шаблонный текст"
               maxLength={COLLECTION_TEXT_MAX}
               value={messageText}
               disabled={busy}

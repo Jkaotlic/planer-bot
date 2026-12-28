@@ -150,6 +150,13 @@ export function ScheduleGrid({ employees, shifts, templates, weekDates, calendar
               совпали с запросом. Пустой ПОЛНЫЙ `employees` (ростер без единого
               работника) по-прежнему не рисует ничего — это другая причина, и
               подменять её этой строкой не стоит. */}
+          {employees.length === 0 && !showUnassigned && (
+            <tr>
+              <td className="employees-empty" colSpan={weekDates.length + 1}>
+                Работников пока нет — добавь первого в разделе «Работники».
+              </td>
+            </tr>
+          )}
           {visibleEmployees.length === 0 && !showUnassigned && employees.length > 0 && (
             <tr>
               <td className="employees-empty" colSpan={weekDates.length + 1}>
@@ -279,15 +286,15 @@ function DayCell({
 
 function EntryChip({ entry, pending, uncovered, templates, onClick }: { entry: Shift; pending: boolean; uncovered: boolean; templates: readonly Template[]; onClick: () => void }) {
   const palette = useEntryPalette({ ...entry, pending }, templates);
-  // «ждёт замены» словами, а не одной рамкой: рамку без легенды не прочесть, а
-  // шапка дня уже красная из-за этой смены — подпись говорит, из-за какой.
-  const label = (entry.title ?? categoryLabel(entry.category)) + (pending ? " · ждёт ОК" : "") + (uncovered ? " · ждёт замены" : "");
+  const baseLabel = (entry.title ?? categoryLabel(entry.category)) + (pending ? " · ждёт ОК" : "");
+  const fullLabel = baseLabel + (uncovered ? " · ждёт замены" : "");
   return (
     <button
       type="button"
       className={`entry-chip${pending ? " is-pending" : ""}${uncovered ? " is-uncovered" : ""}`}
-      style={{ background: palette.bg, color: palette.fg, ...(pending ? { outline: SICK_LEAVE_PENDING_OUTLINE, outlineOffset: "-2px" } : {}) }}
+      style={{ background: palette.bg, color: palette.fg }}
       onClick={onClick}
+      aria-label={entry.unrecognisedCode ? `? «${entry.unrecognisedCode}»` : fullLabel}
       title={pending ? "Больничный ждёт ОК — открыть" : uncovered ? "Человек в этот день отсутствует — смена ждёт замены. Изменить запись" : "Изменить запись"}
     >
       {entry.unrecognisedCode ? (
@@ -296,11 +303,17 @@ function EntryChip({ entry, pending, uncovered, templates, onClick }: { entry: S
         <span className="chip-title">{`? «${entry.unrecognisedCode}»`}</span>
       ) : entry.start && entry.end ? (
         <>
-          <span className="chip-time">{`${hh(entry.start)}–${hh(entry.end)}`}</span>
-          <span className="chip-title">{label}</span>
+          <span className="chip-time">
+            {`${hh(entry.start)}–${hh(entry.end)}`}
+            {uncovered && <span className="chip-uncovered-badge" aria-hidden="true"> ⚠</span>}
+          </span>
+          <span className="chip-title">{fullLabel}</span>
         </>
       ) : (
-        <span className="chip-title">{label}</span>
+        <span className="chip-title">
+          {uncovered && <span className="chip-uncovered-badge" aria-hidden="true">⚠ </span>}
+          {fullLabel}
+        </span>
       )}
     </button>
   );

@@ -1,5 +1,6 @@
 import { ConfirmButton } from "./ConfirmButton";
 import { useState } from "react";
+import { useDialogA11y } from "../lib/use-dialog-a11y";
 import {
   ABSENCE_CATEGORIES,
   CUSTOM_TIME_CATEGORIES,
@@ -301,14 +302,15 @@ export function AddEntryPanel({
   }
 
   const busy = saving || deleting || deciding;
+  useDialogA11y(onCancel, busy);
   /** «По какой день» — у отрезка и у полосы отсутствия; больше негде. */
   const showTo = rangeAllowed || (existing != null && absence);
 
   return (
     <div className="panel-overlay" onClick={onCancel}>
-      <div className="panel" onClick={(e) => e.stopPropagation()}>
+      <div className="panel" role="dialog" aria-modal="true" aria-labelledby="add-entry-title" onClick={(e) => e.stopPropagation()}>
         <div className="panel-header">
-          <span className="panel-title">{existing ? "Изменить запись" : "Добавить запись"}</span>
+          <span id="add-entry-title" className="panel-title">{existing ? "Изменить запись" : "Добавить запись"}</span>
           <button type="button" className="panel-close" onClick={onCancel} aria-label="Закрыть">
             ×
           </button>
@@ -364,6 +366,7 @@ export function AddEntryPanel({
                 <button
                   key={template.id}
                   type="button"
+                  aria-pressed={choice.kind === "preset" && choice.templateId === template.id}
                   className={`preset-option${choice.kind === "preset" && choice.templateId === template.id ? " selected" : ""}`}
                   onClick={() => selectPreset(template)}
                 >
@@ -377,6 +380,7 @@ export function AddEntryPanel({
             })}
             <button
               type="button"
+              aria-pressed={choice.kind === "custom"}
               className={`preset-option${choice.kind === "custom" ? " selected" : ""}`}
               onClick={selectCustom}
             >
@@ -390,6 +394,7 @@ export function AddEntryPanel({
               <button
                 key={c}
                 type="button"
+                aria-pressed={choice.kind === "absence" && choice.category === c}
                 className={`category-option${choice.kind === "absence" && choice.category === c ? " selected" : ""}`}
                 onClick={() => selectAbsence(c)}
               >
@@ -413,6 +418,7 @@ export function AddEntryPanel({
                 <button
                   key={c}
                   type="button"
+                  aria-pressed={category === c}
                   className={`category-option${category === c ? " selected" : ""}`}
                   onClick={() => setChoice({ kind: "custom", category: c })}
                 >

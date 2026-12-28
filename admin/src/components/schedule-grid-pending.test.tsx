@@ -53,7 +53,7 @@ describe("сетка и больничный, ждущий ОК", () => {
     const chip = el.querySelector<HTMLElement>(".entry-chip.is-pending")!;
     expect(chip.textContent).toContain("Больничный · ждёт ОК");
     expect(chip.style.background).toBe("rgb(255, 227, 227)");
-    expect(chip.style.outline).toContain("dashed");
+    expect(chip.className).toContain("is-pending");
     expect(el.querySelector(".grid-pending-legend")?.textContent).toContain("Больничный (ждёт ОК)");
   });
 

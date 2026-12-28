@@ -104,20 +104,22 @@ export function PollCard({ poll: initial }: { poll: PollView }) {
           {tally.map((line) => <div key={line}>{line}</div>)}
         </div>
       )}
-      {canRemindSilent(poll) && (
+      {(canRemindSilent(poll) || (poll.canManage && poll.open)) && (
         <div className="food-buttons">
-          <button type="button" className="btn btn-secondary" disabled={busy} onClick={() => void remind()}>🔔 Напомнить молчащим</button>
+          {canRemindSilent(poll) && (
+            <button type="button" className="btn btn-secondary" disabled={busy} onClick={() => void remind()}>🔔 Напомнить молчащим</button>
+          )}
+          {poll.canManage && poll.open && (
+            <>
+              <ConfirmButton label="Закрыть и разослать итог" question={closePollQuestion(poll)} confirmLabel="Закрыть"
+                onConfirm={() => void run(() => apiClient.closePoll(poll.id))} disabled={busy} />
+              <ConfirmButton className="btn btn-danger" label="Отменить" question={cancelPollQuestion(poll)} confirmLabel="Отменить"
+                onConfirm={() => void run(() => apiClient.cancelPoll(poll.id))} disabled={busy} />
+            </>
+          )}
         </div>
       )}
       {remindResult && <div className="food-meta" role="status">{remindResult}</div>}
-      {poll.canManage && poll.open && (
-        <div className="food-buttons">
-          <ConfirmButton label="Закрыть и разослать итог" question={closePollQuestion(poll)} confirmLabel="Закрыть"
-            onConfirm={() => void run(() => apiClient.closePoll(poll.id))} disabled={busy} />
-          <ConfirmButton label="Отменить" question={cancelPollQuestion(poll)} confirmLabel="Отменить"
-            onConfirm={() => void run(() => apiClient.cancelPoll(poll.id))} disabled={busy} />
-        </div>
-      )}
       {error && <div className="employees-error" role="alert">{error}</div>}
     </article>
   );

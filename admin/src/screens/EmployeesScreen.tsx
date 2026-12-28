@@ -1,5 +1,6 @@
 import { ConfirmButton } from "../components/ConfirmButton";
 import { useEffect, useId, useState } from "react";
+import { useDialogA11y } from "../lib/use-dialog-a11y";
 import { useTeamTz } from "../lib/team-today";
 import { EMPLOYEE_NAME_MAX, PREFERRED_NAME_MAX, cannotHearBot, employeeRefusalText, filterPeople, formatBlockedSince, MONTH_NAMES, parseBirthDate, restrictionsSummary, toBirthDate } from "@planer/shared";
 import { apiClient, type CreateEmployeeResult, type Employee } from "../api/client";
@@ -662,11 +663,12 @@ function AddEmployeeDialog({
     }
   }
 
+  useDialogA11y(onCancel, saving);
   return (
     <div className="panel-overlay" onClick={onCancel}>
-      <div className="panel" onClick={(e) => e.stopPropagation()}>
+      <div className="panel" role="dialog" aria-modal="true" aria-labelledby="add-employee-title" onClick={(e) => e.stopPropagation()}>
         <div className="panel-header">
-          <span className="panel-title">Добавить работника</span>
+          <span id="add-employee-title" className="panel-title">Добавить работника</span>
           <button type="button" className="panel-close" onClick={onCancel} aria-label="Закрыть">
             ×
           </button>
@@ -723,11 +725,12 @@ function InviteLinkDialog({ invite, onRegenerate, onClose }: { invite: CreateEmp
     }
   }
 
+  useDialogA11y(onClose);
   return (
     <div className="panel-overlay" onClick={onClose}>
-      <div className="panel" onClick={(e) => e.stopPropagation()}>
+      <div className="panel" role="dialog" aria-modal="true" aria-labelledby="invite-link-title" onClick={(e) => e.stopPropagation()}>
         <div className="panel-header">
-          <span className="panel-title">Ссылка · {employee.displayName}</span>
+          <span id="invite-link-title" className="panel-title">Ссылка · {employee.displayName}</span>
           <button type="button" className="panel-close" onClick={onClose} aria-label="Закрыть">
             ×
           </button>

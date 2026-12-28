@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useDialogA11y } from "../lib/use-dialog-a11y";
 import { isDayOff, resolveShiftTimes, takesPartInAssignment } from "@planer/shared";
 import type { DayCalendar, EntryCategory } from "@planer/shared";
 import { apiClient, type Employee, type NewEntryInput, type Template } from "../api/client";
@@ -119,11 +120,12 @@ export function FillWeekPanel({ employees, templates, weekDates, calendar, onCan
     </>
   );
 
+  useDialogA11y(onCancel, saving);
   return (
     <div className="panel-overlay" onClick={onCancel}>
-      <div className="panel fill-week-panel" onClick={(e) => e.stopPropagation()}>
+      <div className="panel fill-week-panel" role="dialog" aria-modal="true" aria-labelledby="fill-week-title" onClick={(e) => e.stopPropagation()}>
         <div className="panel-header">
-          <span className="panel-title">Заполнить неделю</span>
+          <span id="fill-week-title" className="panel-title">Заполнить неделю</span>
           <button type="button" className="panel-close" onClick={onCancel} aria-label="Закрыть">
             ×
           </button>

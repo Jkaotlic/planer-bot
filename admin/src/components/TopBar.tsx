@@ -5,6 +5,8 @@ export interface TopBarProps {
   weekLabel: string;
   onPrevWeek: () => void;
   onNextWeek: () => void;
+  /** Возвращает к текущей командной неделе; передаётся, когда открыта другая неделя. */
+  onToday?: () => void;
   onAddEntry: () => void;
   /** Opens «Заполнить неделю» — per-day choices for one worker, one request. */
   onFillWeek: () => void;
@@ -43,7 +45,7 @@ function PlusIcon() {
 }
 
 /** Week switcher + primary actions, above the schedule grid. */
-export function TopBar({ weekLabel, onPrevWeek, onNextWeek, onAddEntry, onFillWeek, onImportRoster, onExportRoster }: TopBarProps) {
+export function TopBar({ weekLabel, onPrevWeek, onNextWeek, onToday, onAddEntry, onFillWeek, onImportRoster, onExportRoster }: TopBarProps) {
   return (
     <div className="topbar">
       <div className="week-switcher">
@@ -55,6 +57,11 @@ export function TopBar({ weekLabel, onPrevWeek, onNextWeek, onAddEntry, onFillWe
           ›
         </button>
       </div>
+      {onToday && (
+        <button type="button" className="btn btn-secondary week-today-btn" onClick={onToday}>
+          Сегодня
+        </button>
+      )}
       <div className="topbar-spacer" />
       <div className="roster-actions">
         <button type="button" className="btn btn-secondary" onClick={onImportRoster}>

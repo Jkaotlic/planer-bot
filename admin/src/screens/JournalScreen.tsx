@@ -128,6 +128,8 @@ function ShiftCounts() {
   }
 
   const arrow = (key: SortKey) => (sameKey(sort.key, key) ? (sort.dir === "desc" ? " ▾" : " ▴") : "");
+  const ariaSort = (key: SortKey): "ascending" | "descending" | "none" =>
+    sameKey(sort.key, key) ? (sort.dir === "desc" ? "descending" : "ascending") : "none";
 
   const view = useMemo(() => {
     if (!report) return null;
@@ -197,12 +199,14 @@ function ShiftCounts() {
 
       {view && view.rows.length > 0 && (
         <>
-          <div className="journal-table-scroll">
+          <div className="journal-table-scroll" tabIndex={0} role="region" aria-label="Отчёт по сменам">
             <table className="counts-table">
               <thead>
                 <tr>
-                  <th rowSpan={2} className="counts-name sortable" onClick={() => sortBy("name")}>
-                    Работник{arrow("name")}
+                  <th rowSpan={2} className="counts-name sortable" aria-sort={ariaSort("name")}>
+                    <button type="button" className="counts-sort-btn" onClick={() => sortBy("name")}>
+                      Работник{arrow("name")}
+                    </button>
                   </th>
                   {view.groups.map((g) => (
                     <th key={g.group} colSpan={g.kinds.length + 1} className={`counts-group counts-group-${g.group}`}>
@@ -213,14 +217,18 @@ function ShiftCounts() {
                 <tr>
                   {view.groups.map((g) => [
                     ...g.kinds.map((kind) => (
-                      <th key={`k:${kind.name}`} className="sortable" onClick={() => sortBy({ kind: kind.name })}>
-                        <KindSwatch kind={kind} />
-                        {kind.name}
-                        {arrow({ kind: kind.name })}
+                      <th key={`k:${kind.name}`} className="sortable" aria-sort={ariaSort({ kind: kind.name })}>
+                        <button type="button" className="counts-sort-btn" onClick={() => sortBy({ kind: kind.name })}>
+                          <KindSwatch kind={kind} />
+                          {kind.name}
+                          {arrow({ kind: kind.name })}
+                        </button>
                       </th>
                     )),
-                    <th key={`g:${g.group}`} className="counts-group-total sortable" onClick={() => sortBy({ group: g.group })}>
-                      итого{arrow({ group: g.group })}
+                    <th key={`g:${g.group}`} className="counts-group-total sortable" aria-sort={ariaSort({ group: g.group })}>
+                      <button type="button" className="counts-sort-btn" onClick={() => sortBy({ group: g.group })}>
+                        итого{arrow({ group: g.group })}
+                      </button>
                     </th>,
                   ])}
                 </tr>
@@ -292,7 +300,13 @@ function History() {
    *  фильтров и страницы, а их органы управления при ошибке исчезают с экрана. */
   const [attempt, setAttempt] = useState(0);
 
+  const invalidRange = Boolean(from && to && from > to);
+
   useEffect(() => {
+    if (invalidRange) {
+      setError("Дата «По» не может быть раньше даты «С».");
+      return;
+    }
     let cancelled = false;
     apiClient
       .getJournal({
@@ -316,26 +330,15 @@ function History() {
     return () => {
       cancelled = true;
     };
-  }, [types, actor, from, to, offset, attempt]);
+  }, [types, actor, from, to, invalidRange, offset, attempt]);
 
-  if (error) {
-    return (
-      <div className="journal-controls">
-        <span className="employees-error">{error}</span>
-        <button type="button" className="btn btn-secondary" onClick={() => setAttempt((n) => n + 1)}>
-          Повторить
-        </button>
-      </div>
-    );
-  }
-  if (!page) return <div className="employees-empty">Загрузка…</div>;
-
-  const shown = page.offset + page.events.length;
+  const shown = page ? page.offset + page.events.length : 0;
 
   return (
     <>
       <div className="journal-controls">
         <select
+          aria-label="Тип события"
           value={types[0] ?? ""}
           onChange={(e) => {
             setOffset(0);
@@ -343,7 +346,7 @@ function History() {
           }}
         >
           <option value="">Все события</option>
-          {page.availableTypes.map((type) => (
+          {(page?.availableTypes ?? []).map((type) => (
             <option value={type} key={type}>
               {auditTypeFilterLabel(type)}
             </option>
@@ -361,7 +364,7 @@ function History() {
           }}
         >
           <option value="">Все</option>
-          {page.availableActors.map((available) => (
+          {(page?.availableActors ?? []).map((available) => (
             <option value={String(available.id)} key={available.id}>
               {available.displayName}
             </option>
@@ -384,6 +387,7 @@ function History() {
           <input
             type="date"
             aria-label="По дату"
+            min={from || undefined}
             value={to}
             onChange={(e) => {
               setOffset(0);
@@ -391,12 +395,40 @@ function History() {
             }}
           />
         </label>
-        <span className="journal-count">
-          {page.total === 0 ? "пусто" : `${page.offset + 1}–${shown} из ${page.total}`}
-        </span>
+        {(from || to) && (
+          <button
+            type="button"
+            className="btn btn-secondary"
+            onClick={() => {
+              setOffset(0);
+              setFrom("");
+              setTo("");
+            }}
+          >
+            Сбросить даты
+          </button>
+        )}
+        {page && !error && (
+          <span className="journal-count">
+            {page.total === 0 ? "пусто" : `${page.offset + 1}–${shown} из ${page.total}`}
+          </span>
+        )}
       </div>
 
-      {page.events.length === 0 ? (
+      {error && (
+        <div className="journal-controls" role="alert">
+          <span className="employees-error">{error}</span>
+          {!invalidRange && (
+            <button type="button" className="btn btn-secondary" onClick={() => setAttempt((n) => n + 1)}>
+              Повторить
+            </button>
+          )}
+        </div>
+      )}
+
+      {!page && !error ? (
+        <div className="employees-empty">Загрузка…</div>
+      ) : !page ? null : page.events.length === 0 ? (
         <div className="employees-empty">Событий пока нет.</div>
       ) : (
         <div className="employees-list">
@@ -406,14 +438,16 @@ function History() {
         </div>
       )}
 
-      <div className="journal-controls">
-        <button type="button" className="btn btn-secondary" disabled={offset === 0} onClick={() => setOffset(Math.max(0, offset - PAGE))}>
-          ← Новее
-        </button>
-        <button type="button" className="btn btn-secondary" disabled={shown >= page.total} onClick={() => setOffset(offset + PAGE)}>
-          Старее →
-        </button>
-      </div>
+      {page && (
+        <div className="journal-controls journal-pagination">
+          <button type="button" className="btn btn-secondary" disabled={offset === 0} onClick={() => setOffset(Math.max(0, offset - PAGE))}>
+            ← Новее
+          </button>
+          <button type="button" className="btn btn-secondary" disabled={shown >= page.total} onClick={() => setOffset(offset + PAGE)}>
+            Старее →
+          </button>
+        </div>
+      )}
     </>
   );
 }
