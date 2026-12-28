@@ -3,6 +3,7 @@ import { Cell, Input, Switch, Textarea } from "@telegram-apps/telegram-ui";
 import { FOOD_CLOSE_HORIZON_DAYS, FOOD_NO_PLACES_HINT, FOOD_NOTE_MAX, FOOD_TEXT_MAX, addDaysIso, audienceReady, menuPreview, sendReportText, sendReportTitle } from "@planer/shared";
 import { apiClient, type PlaceView, type TeamAudience } from "../../api/client";
 import { AudiencePicker } from "../../components/AudiencePicker";
+import { useTelegramBack } from "../../lib/telegram-back";
 import { ActionButton, Card } from "../../ui";
 
 /**
@@ -42,6 +43,7 @@ export function OrderForm({ onDone, onCancel, onEditPlaces, today }: {
   // уже показывает недостижимых ДО отправки, но точный ответ даёт только
   // сервер в самом ответе создания — состояние могло смениться гонкой.
   const [summary, setSummary] = useState<{ orderId: number; delivered: number; unreachable: string[]; deliveredToNobody?: boolean } | null>(null);
+  useTelegramBack(onCancel, !busy);
 
   useEffect(() => {
     let alive = true;

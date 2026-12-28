@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Input } from "@telegram-apps/telegram-ui";
 import { FOOD_MENU_FULL_HINT, FOOD_MENU_MAX, FOOD_TEXT_MAX, placeMenuFromRows, placeRowsFromMenu, priceDigits, type PlaceEditorRow } from "@planer/shared";
 import { apiClient, type PlaceView } from "../../api/client";
+import { useTelegramBack } from "../../lib/telegram-back";
 import { ActionButton } from "../../ui";
 
 /**
@@ -13,6 +14,7 @@ export function PlaceEditor({ place, onSaved, onCancel }: { place: PlaceView | n
   const [rows, setRows] = useState<PlaceEditorRow[]>(place ? placeRowsFromMenu(place.menu) : []);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  useTelegramBack(onCancel, !busy);
 
   const patch = (i: number, next: Partial<PlaceEditorRow>) => setRows((prev) => prev.map((r, j) => (j === i ? { ...r, ...next } : r)));
 
@@ -64,8 +66,8 @@ export function PlaceEditor({ place, onSaved, onCancel }: { place: PlaceView | n
             <ActionButton compact kind={r.unit === "kg" ? "secondary" : "quiet"} aria-pressed={r.unit === "kg"} disabled={busy}
               onClick={() => patch(i, { unit: "kg" })}>кг</ActionButton>
             {r.unit === "kg" && (
-              <div style={{ width: 80, flex: "none" }}>
-                <Input name={`dish-step-${i}`} placeholder="шаг, кг" inputMode="decimal" value={r.step}
+              <div className="food-dish-step" style={{ width: 88, flex: "none" }}>
+                <input name={`dish-step-${i}`} aria-label="Шаг, кг" placeholder="шаг, кг" inputMode="decimal" value={r.step}
                   onChange={(e) => patch(i, { step: e.target.value })} disabled={busy} />
               </div>
             )}

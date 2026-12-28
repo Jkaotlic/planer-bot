@@ -6,6 +6,7 @@ import {
 } from "@planer/shared";
 import { apiClient, type OrderView } from "../../api/client";
 import { ConfirmButton } from "../../components/ConfirmButton";
+import { useTelegramBack } from "../../lib/telegram-back";
 import { ActionButton, Card, Group, Hint } from "../../ui";
 
 /**
@@ -27,6 +28,7 @@ export function OrderScreen({ orderId, onBack }: { orderId: number; onBack(): vo
   const [customName, setCustomName] = useState("");
   const [customPrice, setCustomPrice] = useState("");
   const [remindResult, setRemindResult] = useState<string | null>(null);
+  useTelegramBack(onBack, !busy);
 
   useEffect(() => {
     let alive = true;

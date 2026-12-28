@@ -69,6 +69,7 @@
   line-height: 1.25;
   font-weight: 700;
   overflow-wrap: anywhere;
+  text-wrap: balance;
 }
 
 .ui-screen__subtitle,
@@ -177,14 +178,20 @@
    как плашка — не оттенок, но граница видна. */
 .ui-btn--secondary {
   color: var(--app-action-text);
-  background: var(--tgui--secondary_bg_color);
+  background: rgb(51 144 236 / 14%);
   background: color-mix(in srgb, var(--tgui--link_color) 14%, transparent);
+}
+
+.ui-dark .ui-btn--secondary {
+  background: rgb(106 179 243 / 18%);
+  background: color-mix(in srgb, var(--tgui--link_color) 18%, transparent);
 }
 
 .ui-btn--quiet {
   color: var(--app-action-text);
   background: none;
-  padding-inline: 8px;
+  padding-left: 8px;
+  padding-right: 8px;
 }
 
 /* Разрушающее действие. Правило стоит после `--secondary` и `--quiet` и той же
@@ -209,15 +216,33 @@
 .ui-btn--compact::after {
   content: "";
   position: absolute;
-  inset: -4px 0;
+  top: -4px;
+  right: 0;
+  bottom: -4px;
+  left: 0;
 }
 
 /* Выбранный вариант в ряду фишек: тон 14% на тёмной карточке едва отличим от
    «тихой» соседки, поэтому выбранной добавлены плотнее тон и рамка. */
 .ui-btn--secondary[aria-pressed="true"] {
-  background: var(--tgui--secondary_bg_color);
+  background: rgb(51 144 236 / 26%);
   background: color-mix(in srgb, var(--tgui--link_color) 28%, transparent);
   box-shadow: inset 0 0 0 1.5px var(--tgui--link_color);
+}
+
+.ui-dark .ui-btn--secondary[aria-pressed="true"] {
+  background: rgb(106 179 243 / 32%);
+  background: color-mix(in srgb, var(--tgui--link_color) 30%, transparent);
+}
+
+.ui-btn:focus-visible,
+.ui-menu-row:focus-visible,
+.ui-select select:focus-visible,
+.ui-shortfall-day:focus-visible,
+.ui-shortfall-nearest:focus-visible,
+.ui-shortfall-unset:focus-visible {
+  outline: 2px solid var(--tgui--link_color);
+  outline-offset: 2px;
 }
 
 .ui-btn:disabled {
@@ -249,6 +274,7 @@
 }
 
 .ui-pill {
+  flex: none;
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -260,14 +286,14 @@
 }
 
 .ui-pill--need {
-  color: var(--tgui--link_color);
-  background: var(--tgui--secondary_bg_color);
+  color: var(--app-action-text);
+  background: rgb(51 144 236 / 16%);
   background: color-mix(in srgb, var(--tgui--link_color) 16%, transparent);
 }
 
 .ui-pill--wait {
-  color: var(--tgui--hint_color);
-  background: var(--tgui--secondary_bg_color);
+  color: var(--app-quiet-text);
+  background: rgb(128 128 128 / 16%);
   background: color-mix(in srgb, var(--tgui--hint_color) 18%, transparent);
 }
 
@@ -353,6 +379,13 @@
   font-weight: 600;
   text-align: center;
   box-sizing: border-box;
+}
+
+.ui-menu-row__end {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
 }
 
 .ui-menu-row__chevron {
@@ -552,15 +585,28 @@
    хешированному классу. Без `:has` (iOS до 15.4) остаётся прежний отступ. */
 .ui-card:not(.ui-card--flush) div:has(> label > input:not([type="checkbox"]):not([type="radio"])),
 .ui-card:not(.ui-card--flush) div:has(> label > textarea) {
-  padding-inline: 0;
+  padding-left: 0;
+  padding-right: 0;
 }
 
-/* Строка блюда в редакторе места стоит не в карточке: боковой отступ 22px обёртки
-   `Input` (+16px самой рамки) съедал у поля шага шириной 80px всё, кроме 4px
-   (замер 2026-10-08 на 320px — «0,4» не помещалось). Обнуляем только обёртку:
-   рамка поля остаётся, ширину задаёт обёртка-родитель в `PlaceEditor`. */
-.food-dish-row div:has(> label > input) {
-  padding-inline: 0;
+/* Строка блюда в редакторе места: явный класс вместо `:has()`, чтобы на iOS 14–15.3
+   поле шага шириной 80px не сжималось от 22px бокового отступа обёртки `Input`. */
+.food-dish-step input {
+  width: 100%;
+  min-width: 0;
+  min-height: 36px;
+  padding: 6px 8px;
+  border: 1px solid var(--tgui--divider, rgb(128 128 128 / 30%));
+  border-radius: 10px;
+  background: var(--app-card);
+  color: var(--tgui--text_color);
+  font: inherit;
+  font-size: var(--app-text-body);
+}
+
+.food-dish-step input:focus-visible {
+  outline: 2px solid var(--tgui--link_color);
+  outline-offset: 1px;
 }
 
 /* Карточка `PersonPicker` внутри карточки формы — только обёртка (`Group` +
@@ -601,11 +647,11 @@
   background: color-mix(in srgb, var(--tgui--destructive_text_color, #d33a3a) 84%, #000);
   color: #fff;
 }
-.ui-shortfall--closed { color: #1f7a34; background: #e1f6e1; padding-block: 8px; }
+.ui-shortfall--closed { color: #1f7a34; background: #e1f6e1; padding-top: 8px; padding-bottom: 8px; }
 .ui-dark .ui-shortfall--closed { color: #86e093; background: rgb(70 190 90 / 22%); }
 /* Заголовок обычным цветом, а не `hint_color`: серый давал 4.23 (тёмная) и 3.22
    (светлая) при нужных 4.5. */
-.ui-shortfall--no-norms { color: var(--tgui--text_color); background: var(--app-card); padding-block: 8px; }
+.ui-shortfall--no-norms { color: var(--tgui--text_color); background: var(--app-card); padding-top: 8px; padding-bottom: 8px; }
 .ui-shortfall-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 /* Зона нажатия 44px по самой кнопке: у `compact` она 36px плюс невидимое поле. */
 .ui-shortfall-set {
@@ -673,5 +719,14 @@
 @supports (color: color-mix(in srgb, red, blue)) {
   .ui-menu-row__badge {
     background-color: color-mix(in srgb, var(--tgui--destructive_text_color, #e53935) 84%, #000);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
   }
 }

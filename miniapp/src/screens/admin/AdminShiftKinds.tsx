@@ -42,10 +42,12 @@ export function personSummary(roles: readonly PersonKindRole[]): string {
 export function AdminShiftKinds({
   employees,
   onClose,
+  embedded = false,
 }: {
   employees: Employee[];
   /** Back to the day view — without it this screen is a dead end. */
   onClose: () => void;
+  embedded?: boolean;
 }) {
   const [kinds, setKinds] = useState<TemplateRolesView[] | null>(null);
   const [openId, setOpenId] = useState<number | null>(null);
@@ -116,7 +118,7 @@ export function AdminShiftKinds({
     await save(kind, { pool }, employeeId);
   }
 
-  const back = (
+  const back = embedded ? null : (
     <div style={{ alignSelf: "flex-start" }}>
       <ActionButton kind="quiet" onClick={onClose}>
         ← Назад к расписанию
@@ -128,7 +130,7 @@ export function AdminShiftKinds({
     return (
       <>
         {back}
-        <Group header="Кто что может">
+        <Group header={embedded ? undefined : "Кто что может"}>
           <Card>
             <div style={{ color: "var(--tgui--destructive_text_color)", fontSize: "var(--app-text-body)" }}>{loadError}</div>
             <ActionButton stretched onClick={() => setAttempt((n) => n + 1)}>
@@ -144,7 +146,7 @@ export function AdminShiftKinds({
     return (
       <>
         {back}
-        <Group header="Кто что может">
+        <Group header={embedded ? undefined : "Кто что может"}>
           <div style={{ display: "flex", justifyContent: "center", padding: 24 }}>
             <Spinner size="m" />
           </div>
@@ -158,7 +160,7 @@ export function AdminShiftKinds({
   return (
     <>
       {back}
-      <Group header="Кто что может">
+      <Group header={embedded ? undefined : "Кто что может"}>
         <Card>
           <Hint>
             Галочка «допущен» стоит у всех, пока у вида смены никого не отметили: пустой список значит «могут все».
@@ -166,9 +168,7 @@ export function AdminShiftKinds({
           </Hint>
         </Card>
 
-        <Card>
-          <PersonSearch value={query} onChange={setQuery} count={active.length} disabled={busyId !== null} />
-        </Card>
+        <PersonSearch card value={query} onChange={setQuery} count={active.length} disabled={busyId !== null} />
 
         {visiblePeople.map((employee) => (
           <PersonCard

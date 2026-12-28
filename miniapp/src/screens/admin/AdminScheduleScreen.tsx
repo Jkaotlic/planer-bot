@@ -586,8 +586,8 @@ function WeekBar({ label, backVisible, onBack, onPrev, onNext }: {
       <ActionButton onClick={onPrev} aria-label="Прошлая неделя">
         ‹
       </ActionButton>
-      <span style={{ display: "inline-flex", alignItems: "center", gap: 8, minWidth: 0 }}>
-        <span style={{ fontWeight: 600, fontSize: "var(--app-text-body)" }}>{label}</span>
+      <span style={{ display: "grid", justifyItems: "center", gap: 4, minWidth: 0, textAlign: "center" }}>
+        <span style={{ fontWeight: 600, fontSize: "var(--app-text-body)", textWrap: "balance" }}>{label}</span>
         {backVisible && <BackToTodayButton label="Эта неделя" onClick={onBack} />}
       </span>
       <ActionButton onClick={onNext} aria-label="Следующая неделя">

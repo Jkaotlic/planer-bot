@@ -8,7 +8,14 @@
   gap: 4px;
   padding: 3px;
   border-radius: var(--app-radius-control);
-  background: var(--tgui--secondary_bg_color);
+  background: rgb(128 128 128 / 14%);
+}
+
+.team-switcher__button:focus-visible,
+.team-range-nav button:focus-visible,
+.team-week__cell.has-entry:focus-visible {
+  outline: 2px solid var(--tgui--link_color);
+  outline-offset: 2px;
 }
 
 .team-switcher__button {
@@ -73,6 +80,36 @@
   flex-direction: column;
   gap: 2px;
   padding: 10px 12px;
+  font-size: var(--app-text-meta);
+  color: var(--app-quiet-text);
+}
+
+.team-summary span b {
+  font-size: 22px;
+  line-height: 1.15;
+  font-weight: 700;
+  color: var(--tgui--text_color);
+}
+
+.team-special-day {
+  margin-bottom: 10px;
+  padding: 8px 12px;
+  border-radius: var(--app-radius-control);
+  background: var(--app-card);
+  font-size: var(--app-text-meta);
+  color: var(--tgui--text_color);
+}
+
+.team-refreshing {
+  min-height: 18px;
+  margin-bottom: 6px;
+  font-size: var(--app-text-meta);
+  color: var(--app-quiet-text);
+  text-align: center;
+}
+
+.team-refreshing--idle {
+  visibility: hidden;
 }
 
 .team-group {
@@ -394,7 +431,8 @@
 
 @media (max-width: 340px) {
   .team-screen {
-    padding-inline: 8px;
+    margin-left: -8px;
+    margin-right: -8px;
   }
 
   .team-week {
@@ -404,6 +442,7 @@
   }
 
   .team-week__name {
-    padding-inline: 4px;
+    padding-left: 4px;
+    padding-right: 4px;
   }
 }

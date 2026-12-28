@@ -13,7 +13,15 @@ import { ActionButton, Card, CheckRow, Group, Hint, SelectField } from "../../ui
  * чек-лист и очередь принадлежат виду смены, а не человеку, и в карточке
  * каждого из двадцати восьми повторялись бы двадцать восемь раз.
  */
-export function AdminKindSettings({ onClose }: { onClose: () => void }) {
+export function AdminKindSettings({
+  onClose,
+  embedded = false,
+  onScheduleChanged,
+}: {
+  onClose: () => void;
+  embedded?: boolean;
+  onScheduleChanged?: () => void;
+}) {
   const [kinds, setKinds] = useState<TemplateRolesView[] | null>(null);
   const [checklists, setChecklists] = useState<Checklist[]>([]);
   const [openId, setOpenId] = useState<number | null>(null);
@@ -73,6 +81,7 @@ export function AdminKindSettings({ onClose }: { onClose: () => void }) {
     setErrors((prev) => withoutError(prev, kind.templateId));
     try {
       await apiClient.setTemplateCoverage(kind.templateId, coverage);
+      onScheduleChanged?.();
     } catch (err) {
       const fresh = await apiClient.getTemplateRoles().catch(() => null);
       setKinds(fresh ?? previous);
@@ -116,7 +125,7 @@ export function AdminKindSettings({ onClose }: { onClose: () => void }) {
     }
   }
 
-  const back = (
+  const back = embedded ? null : (
     <div style={{ alignSelf: "flex-start" }}>
       <ActionButton kind="quiet" onClick={onClose}>
         ← Назад к расписанию
@@ -128,7 +137,7 @@ export function AdminKindSettings({ onClose }: { onClose: () => void }) {
     return (
       <>
         {back}
-        <Group header="Виды смен">
+        <Group header={embedded ? undefined : "Виды смен"}>
           <Card>
             <div style={{ color: "var(--tgui--destructive_text_color)", fontSize: "var(--app-text-body)" }}>{loadError}</div>
             <ActionButton stretched onClick={() => setAttempt((n) => n + 1)}>
@@ -144,7 +153,7 @@ export function AdminKindSettings({ onClose }: { onClose: () => void }) {
     return (
       <>
         {back}
-        <Group header="Виды смен">
+        <Group header={embedded ? undefined : "Виды смен"}>
           <div style={{ display: "flex", justifyContent: "center", padding: 24 }}>
             <Spinner size="m" />
           </div>
@@ -156,7 +165,7 @@ export function AdminKindSettings({ onClose }: { onClose: () => void }) {
   return (
     <>
       {back}
-      <Group header="Виды смен">
+      <Group header={embedded ? undefined : "Виды смен"}>
         <Card>
           <Hint>Здесь свойства самого вида смены. Кого к нему допускать — на «Кто что может».</Hint>
         </Card>

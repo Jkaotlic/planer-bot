@@ -6,6 +6,7 @@ import {
 } from "@planer/shared";
 import { apiClient, type TeamAudience } from "../../api/client";
 import { AudiencePicker } from "../../components/AudiencePicker";
+import { useTelegramBack } from "../../lib/telegram-back";
 import { ActionButton } from "../../ui";
 
 /**
@@ -27,6 +28,7 @@ export function PollForm({ onDone, onCancel }: { onDone(): void; onCancel(): voi
   // список могло изменить состояние гонки (кого-то как раз отвязали от
   // Telegram) — точный ответ даёт только сервер, в самом ответе создания.
   const [summary, setSummary] = useState<FoodSendReport | null>(null);
+  useTelegramBack(onCancel, !busy);
 
   const optionTexts = options.map(({ text }) => text.trim());
   const telegram = telegramMode ? telegramPollConfigSchema.safeParse({ options: optionTexts, multiple }) : null;

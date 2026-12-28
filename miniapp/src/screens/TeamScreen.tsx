@@ -3,7 +3,7 @@ import { Spinner } from "@telegram-apps/telegram-ui";
 import { apiClient, type TeamSchedule, type Template } from "../api/client";
 import { calendarFrom, specialDays } from "@planer/shared";
 import { useIsDark } from "../lib/theme";
-import { Screen, SpecialDaysLine } from "../ui";
+import { ActionButton, Screen, SpecialDaysLine } from "../ui";
 import {
   applyTeamScreenLoadResult,
   beginTeamScreenLoad,
@@ -140,20 +140,15 @@ export function TeamScreen({ templates, initialMode = "today", today, meId }: { 
           onPrevious={() => move(-1)}
           onNext={() => move(1)}
         />
-        {view.loading && (
-          <div className="team-refreshing" role="status">
-            Обновляем…
-          </div>
-        )}
+        <div className={`team-refreshing${view.loading ? "" : " team-refreshing--idle"}`} role="status" aria-live="polite">
+          {view.loading ? "Обновляем…" : "\u00a0"}
+        </div>
         {view.error && (
           <div className="team-error" role="alert">
             <span>{view.error}</span>
-            <button
-              type="button"
-              onClick={() => void load(view.targetMode, view.targetDate)}
-            >
+            <ActionButton onClick={() => void load(view.targetMode, view.targetDate)}>
               Повторить
-            </button>
+            </ActionButton>
           </div>
         )}
         <TeamViewPanel mode={view.displayMode}>

@@ -36,7 +36,7 @@ export function TeamTodayView({
       {empty ? (
         <div className="team-empty">
           <strong>На этот день записей нет</strong>
-          <span>Выберите соседнюю дату стрелками.</span>
+          <span>Выбери соседнюю дату стрелками.</span>
         </div>
       ) : (
         <div className="team-today">

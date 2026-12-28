@@ -31,7 +31,9 @@ export function AdminSickApprovals({ onChanged }: { onChanged?: () => void }) {
   // без прокрутки отказ остался бы за краем экрана, и человек решил бы, что тап пропал.
   // `?.`: jsdom не знает scrollIntoView.
   useEffect(() => {
-    if (notice) noticeRef.current?.scrollIntoView?.({ block: "nearest", behavior: "smooth" });
+    if (!notice) return;
+    const reduce = typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+    noticeRef.current?.scrollIntoView?.({ block: "nearest", behavior: reduce ? "auto" : "smooth" });
   }, [notice]);
 
   useEffect(() => {

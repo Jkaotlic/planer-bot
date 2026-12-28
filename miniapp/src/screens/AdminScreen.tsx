@@ -19,7 +19,7 @@ import { adminSectionTitle, type AdminView } from "./admin-section";
 
 /** Отдельный раздел «Виды смен» в меню админа: нормы/напоминания и допуски людей
  *  в одном месте, чтобы до них не приходилось заходить внутрь дня в расписании. */
-function AdminKindsSection({ onClose }: { onClose: () => void }) {
+function AdminKindsSection({ onClose, onScheduleChanged }: { onClose: () => void; onScheduleChanged?: () => void }) {
   const [tab, setTab] = useState<"norms" | "people">("norms");
   const [employees, setEmployees] = useState<Employee[] | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -47,15 +47,15 @@ function AdminKindsSection({ onClose }: { onClose: () => void }) {
       <TapHeight>
         <SegmentedControl>
           <SegmentedControl.Item selected={tab === "norms"} onClick={() => setTab("norms")}>
-            Нормы и напоминания
+            Нормы
           </SegmentedControl.Item>
           <SegmentedControl.Item selected={tab === "people"} onClick={() => setTab("people")}>
-            Кто что может
+            Кто может
           </SegmentedControl.Item>
         </SegmentedControl>
       </TapHeight>
       {tab === "norms" ? (
-        <AdminKindSettings onClose={onClose} />
+        <AdminKindSettings onClose={onClose} embedded onScheduleChanged={onScheduleChanged} />
       ) : loadError ? (
         <Card>
           <div style={{ color: "var(--tgui--destructive_text_color)", fontSize: "var(--app-text-meta)" }}>{loadError}</div>
@@ -68,7 +68,7 @@ function AdminKindsSection({ onClose }: { onClose: () => void }) {
           <Spinner size="m" />
         </div>
       ) : (
-        <AdminShiftKinds employees={employees} onClose={onClose} />
+        <AdminShiftKinds employees={employees} onClose={onClose} embedded />
       )}
     </>
   );
@@ -149,7 +149,7 @@ export function AdminScreen({
       {view === "sick-approvals" && <AdminSickApprovals onChanged={onSickApprovalsChanged} />}
       {view === "schedule" && <AdminScheduleScreen initialDate={initialDate} today={today} onScheduleChanged={onScheduleChanged} nearestShortfall={nearestShortfall} onFormOpenChange={setFormOpen} />}
       {view === "weekend" && <AdminWeekendScreen today={today} />}
-      {view === "kinds" && <AdminKindsSection onClose={() => onViewChange("menu")} />}
+      {view === "kinds" && <AdminKindsSection onClose={() => onViewChange("menu")} onScheduleChanged={onScheduleChanged} />}
       {view === "employees" && <AdminEmployeesScreen teamTz={teamTz} />}
       {view === "checklists" && <AdminChecklists />}
       {view === "announce" && <AdminAnnounce />}

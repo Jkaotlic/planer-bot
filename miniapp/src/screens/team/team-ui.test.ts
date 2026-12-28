@@ -376,7 +376,7 @@ describe("team schedule UI", () => {
     expect(markup).toContain("<b>0</b> На работе");
     expect(markup).toContain("<b>0</b> Отсутствует");
     expect(markup).toContain("На этот день записей нет");
-    expect(markup).toContain("Выберите соседнюю дату стрелками.");
+    expect(markup).toContain("Выбери соседнюю дату стрелками.");
     expect(markup).not.toContain('class="team-today"');
   });
 
@@ -800,17 +800,19 @@ describe("team schedule UI", () => {
     ).toEqual([
       {
         id: 90,
+        employeeName: null,
         title: "Полное название выездной встречи",
         time: "10:00–12:30",
         location: "Место: Клиентский офис",
-        dateRange: "2026-07-30 — 2026-08-01",
+        dateRange: "30 июл – 1 авг",
       },
       {
         id: 91,
+        employeeName: null,
         title: "Отпуск",
         time: "Весь день",
         location: null,
-        dateRange: "2026-07-30",
+        dateRange: "Чт, 30 июля",
       },
     ]);
 
