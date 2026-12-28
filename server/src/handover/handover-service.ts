@@ -1,7 +1,7 @@
 import { canSwap, eachDayIso, shiftStartMs } from "@planer/shared";
 import { eq, isNull, or } from "drizzle-orm";
 import type { Db } from "../db/client";
-import { handovers, type Handover, type Shift } from "../db/schema";
+import { handovers, weekendAssignments, type Handover, type Shift } from "../db/schema";
 import { transition } from "../repo/transition";
 import { recordAudit } from "../repo/audit";
 import { safeErrorMessage } from "../util/safe-error";
@@ -17,7 +17,7 @@ import {
   shiftIdsWithLiveHandover,
   updateHandover,
 } from "../repo/handovers";
-import { getShift, listShiftsOverlapping, updateShift } from "../repo/shifts";
+import { expirePendingSwapsForShift, getShift, listShiftsOverlapping, updateShift } from "../repo/shifts";
 import { entryLineOf, nameOf, shiftLineOf } from "../util/message-lines";
 import { busyWith } from "../schedule/busy";
 import { handoverCandidates } from "./candidates";
@@ -160,6 +160,10 @@ export async function startHandovers(
       entry.category !== "vacation" &&
       entry.category !== "business_trip" &&
       entry.category !== "offsite" &&
+      // Нераспознанная клетка `?` без времени не передаётся и не должна
+      // сниматься тиком в «Не назначено».
+      entry.start != null &&
+      entry.end != null &&
       // Больничный задним числом: прошедшую или уже идущую смену не отдать никому,
       // а тревога админу «смена без человека» про прошлую среду — шум.
       !isPast(deps, entry) &&
@@ -222,7 +226,8 @@ export async function startHandovers(
 export async function offerTo(deps: HandoverDeps, handoverId: number, toEmployeeId: number): Promise<Outcome> {
   const { db } = deps;
   const handover = getHandover(db, handoverId);
-  if (!handover || (handover.status !== "offered" && handover.status !== "fanned")) {
+  if (!handover || handover.status !== "offered") {
+    if (handover?.status === "fanned") return { ok: false, reason: "Уже спросили всех — выбери «Беру» из общего сообщения" };
     return { ok: false, reason: "Передача уже закрыта" };
   }
   const voided = settleHandoverVoidReason(db, handover);
@@ -301,6 +306,9 @@ export async function fanOut(deps: HandoverDeps, handoverId: number): Promise<Fa
       handoverId,
       handoverFanText(nameOf(db, handover.fromEmployeeId) ?? "Коллега", lineOf(shift)),
     );
+  } else if (!handover.escalatedAt) {
+    // Последний свободный отказался — сразу эскалируем админам, не дожидаясь окна 12 ч.
+    await escalate(deps, handoverId);
   }
   return { ok: true, sent: sending };
 }
@@ -419,6 +427,13 @@ export async function takeHandover(
     if (clash) return { ok: false as const, reason: clipForCallbackAnswer(`У тебя в это время уже стоит: ${shiftLineOf(db, clash.id)}`) };
 
     updateShift(db, shift.id, { employeeId });
+    // Если передали выходную смену с биржи, переносим связку `weekend_assignments`
+    // на фактически вышедшего человека (для `assignees` слота и честного payroll).
+    if (shift.category === "weekend_work") {
+      db.update(weekendAssignments).set({ employeeId }).where(eq(weekendAssignments.shiftId, shift.id)).run();
+    }
+    // Висящие обмены на переданную смену больше недействительны.
+    expirePendingSwapsForShift(db, shift.id);
     const updated = updateHandover(db, handoverId, {
       status: "taken",
       takenByEmployeeId: employeeId,
@@ -502,6 +517,7 @@ export function expireHandover(deps: HandoverDeps, handoverId: number): void {
     if (!shift || shift.employeeId !== handover.fromEmployeeId) return undefined;
     if (shift.endDate != null && shift.endDate !== shift.date) return undefined;
     updateShift(db, shift.id, { employeeId: null });
+    expirePendingSwapsForShift(db, shift.id);
     return { handover, shift };
   });
   if (unassigned) {

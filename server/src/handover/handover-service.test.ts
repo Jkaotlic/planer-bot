@@ -56,8 +56,9 @@ function deps(db: Db) {
 
 type TestDb = ReturnType<typeof makeTestDb>;
 
+let nextTgId = 2000;
 function person(db: TestDb, displayName: string): number {
-  return db.insert(employees).values({ displayName, telegramUserId: null }).returning().get().id;
+  return db.insert(employees).values({ displayName, telegramUserId: nextTgId++ }).returning().get().id;
 }
 
 function shift(db: TestDb, employeeId: number, date: string, start = "09:00", end = "18:00"): Shift {
@@ -318,7 +319,7 @@ describe("going straight to the fan-out", () => {
     expect(fans).toBe(1);
   });
 
-  it("передачу, которую после веера предложили лично, снова можно разослать — это новый круг", async () => {
+  it("передачу, которую уже разослали веером, нельзя откатить личным предложением", async () => {
     const db = makeTestDb();
     const anya = person(db, "Аня");
     const igor = person(db, "Игорь");
@@ -328,11 +329,9 @@ describe("going straight to the fan-out", () => {
     const [handover] = await startHandovers(deps(db), { sickEntry: sick, employeeId: anya });
     let fans = 0;
     const counting = { ...deps(db), messenger: { ...deps(db).messenger, fan: async () => void (fans += 1) } };
-    await fanOut(counting, handover!.id);
-    await offerTo(counting, handover!.id, igor);
-
     expect(await fanOut(counting, handover!.id)).toEqual({ ok: true, sent: true });
-    expect(fans).toBe(2);
+    expect((await offerTo(counting, handover!.id, igor)).ok).toBe(false);
+    expect(fans).toBe(1);
   });
 
   it("веер по закрытой передаче отказывает словами и никому не пишет", async () => {

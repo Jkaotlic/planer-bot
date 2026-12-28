@@ -52,16 +52,20 @@ describe("runSwapExpiryTick", () => {
     expect(listRecentAudit(db, 20).some((a) => a.type === "swap_expired")).toBe(true);
   });
 
-  it("не трогает заявку на сегодняшнюю смену", async () => {
+  it("не трогает заявку на сегодняшнюю смену до её начала, но гасит в момент начала", async () => {
     const db = makeTestDb();
     const { bot, sent } = testBot();
     const { request } = pendingSwap(db, "2026-07-14");
 
-    const n = await runSwapExpiryTick(db, bot, { date: "2026-07-14", time: "10:00" });
-
-    expect(n).toBe(0);
+    const before = await runSwapExpiryTick(db, bot, { date: "2026-07-14", time: "07:59" });
+    expect(before).toBe(0);
     expect(getSwapRequest(db, request.id)!.status).toBe("pending");
     expect(sent).toHaveLength(0);
+
+    const started = await runSwapExpiryTick(db, bot, { date: "2026-07-14", time: "08:00" });
+    expect(started).toBe(1);
+    expect(getSwapRequest(db, request.id)!.status).toBe("expired");
+    expect(sent).toHaveLength(1);
   });
 
   it("гасит молча, если смена прошла больше двух дней назад", async () => {

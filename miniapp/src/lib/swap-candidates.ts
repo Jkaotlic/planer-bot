@@ -12,9 +12,29 @@ import { hasStarted } from "./swaps";
  * спешащий на день-два считал уже начавшуюся смену завтрашней и предлагал её
  * как кандидата на обмен, или наоборот прятал ещё не начавшуюся).
  */
-export function nowOnTeamDay(today: string, phoneNow: Date = new Date()): Date {
+export function nowOnTeamDay(today: string, phoneNow: Date = new Date(), teamTz?: string): Date {
   const [y, m, d] = today.split("-").map(Number) as [number, number, number];
-  return new Date(y, m - 1, d, phoneNow.getHours(), phoneNow.getMinutes(), phoneNow.getSeconds(), phoneNow.getMilliseconds());
+  let h = phoneNow.getHours();
+  let min = phoneNow.getMinutes();
+  let s = phoneNow.getSeconds();
+  if (teamTz) {
+    try {
+      const parts = new Intl.DateTimeFormat("en-GB", {
+        timeZone: teamTz,
+        hour: "2-digit",
+        minute: "2-digit",
+        second: "2-digit",
+        hour12: false,
+      }).formatToParts(phoneNow);
+      const get = (type: string) => Number(parts.find((p) => p.type === type)?.value ?? 0);
+      h = get("hour") % 24;
+      min = get("minute");
+      s = get("second");
+    } catch {
+      // Invalid IANA tz — keep device clock time on team date.
+    }
+  }
+  return new Date(y, m - 1, d, h, min, s, phoneNow.getMilliseconds());
 }
 
 export interface SwapCandidates {

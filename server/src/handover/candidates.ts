@@ -27,7 +27,16 @@ export function handoverCandidates(
   const pool = new Set(shift.templateId != null ? getTemplateRoles(db, shift.templateId).pool : []);
 
   return listActive(db)
-    .filter((employee) => employee.id !== shift.employeeId && !excluded.has(employee.id) && canSwap(employee))
+    .filter(
+      (employee) =>
+        employee.id !== shift.employeeId &&
+        !excluded.has(employee.id) &&
+        canSwap(employee) &&
+        // Кнопка «Беру» живёт только в боте — коллега без Telegram или с
+        // заблокированным ботом просто съест 3 часа ожидания впустую.
+        employee.telegramUserId != null &&
+        employee.botBlockedAt == null,
+    )
     .filter((employee) => busyWith(db, employee.id, shift, { ignoreEntryId: shift.id }) == null)
     .sort((a, b) => Number(pool.has(b.id)) - Number(pool.has(a.id)) || a.id - b.id);
 }

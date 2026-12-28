@@ -86,8 +86,17 @@ function isOnStaff(db: Db, employeeId: number): boolean {
  * `createEntrySchema`, which is what enforces «только суббота или воскресенье» on
  * the other path. Two ways in, one rule each.
  */
-function slotUnusableReason(db: Db, slot: VacantSlot, today: string): "slot_passed" | "not_weekend" | null {
-  if (slot.date < today) return "slot_passed";
+type WeekendNow = string | { date: string; time: string };
+const nowParts = (now: WeekendNow) => (typeof now === "string" ? { date: now, time: null as string | null } : now);
+function slotHasPassed(slot: Pick<VacantSlot, "date" | "end">, now: WeekendNow): boolean {
+  const { date, time } = nowParts(now);
+  if (slot.date < date) return true;
+  if (slot.date === date && time != null && slot.end <= time) return true;
+  return false;
+}
+
+function slotUnusableReason(db: Db, slot: VacantSlot, now: WeekendNow): "slot_passed" | "not_weekend" | null {
+  if (slotHasPassed(slot, now)) return "slot_passed";
   // По календарю, а не по дню недели: слот, открытый на праздник, остаётся
   // рабочим, а перенесённая рабочая суббота выходным быть перестала — и запись
   // `weekend_work` на неё сервер потом отвергнет (`entryDateError`).
@@ -95,11 +104,11 @@ function slotUnusableReason(db: Db, slot: VacantSlot, today: string): "slot_pass
   return null;
 }
 
-export function expressInterest(db: Db, slotId: number, employeeId: number, today: string): Outcome {
+export function expressInterest(db: Db, slotId: number, employeeId: number, now: WeekendNow): Outcome {
   const slot = getVacantSlot(db, slotId);
   if (!slot) return { ok: false, reason: "not_found" };
   if (slot.status !== "open") return { ok: false, reason: "not_open" };
-  const unusable = slotUnusableReason(db, slot, today);
+  const unusable = slotUnusableReason(db, slot, now);
   if (unusable) return { ok: false, reason: unusable };
   if (!isOnStaff(db, employeeId)) return { ok: false, reason: "not_active" };
   // The mini-app's «Выходные» tab is empty for an excluded worker (see
@@ -140,10 +149,12 @@ export function closeSlot(
  * есть «Не смогу», и оно сразу говорит админу, что место снова свободно.
  */
 export function withdrawInterest(
-  db: Db, slotId: number, employeeId: number,
+  db: Db, slotId: number, employeeId: number, now?: WeekendNow,
 ): { ok: true; removed: boolean } | { ok: false; reason: string } {
   const slot = getVacantSlot(db, slotId);
   if (!slot) return { ok: false, reason: "not_found" };
+  if (slot.status !== "open") return { ok: false, reason: "not_open" };
+  if (now !== undefined && slotHasPassed(slot, now)) return { ok: false, reason: "slot_passed" };
   const assigned = findAssignment(db, slotId, employeeId);
   if (assigned && getLiveAssignment(db, assigned.id)) return { ok: false, reason: "already_assigned" };
   // `removed` — был ли отклик: повторный тап или устаревший экран не должны
@@ -302,39 +313,44 @@ export function assigneesForSlot(
  * стирал из графика уже отработанную смену, а «Беру» задним числом клал её в
  * ведомость. `expressInterest` отвечает тем же `slot_passed`.
  */
-function offerPassed(db: Db, slotId: number, today: string): boolean {
+function offerPassed(db: Db, slotId: number, now: WeekendNow): boolean {
   const slot = getVacantSlot(db, slotId);
-  return slot != null && slot.date < today;
+  return slot != null && slotHasPassed(slot, now);
 }
 
-export function confirmOffer(db: Db, assignmentId: number, actingEmployeeId: number, today: string): ConfirmOutcome {
+export function confirmOffer(db: Db, assignmentId: number, actingEmployeeId: number, now: WeekendNow): ConfirmOutcome {
   return db.transaction(() => {
-    const offer = pendingOffer(db, assignmentId, actingEmployeeId, today);
+    const offer = pendingOffer(db, assignmentId, actingEmployeeId, now);
     if (!offer.ok) return offer;
     // Оффер мог уйти до того, как человека вывели из раздачи или сделали
     // наблюдателем. Отказ по-прежнему возможен: админ узнает, что место свободно.
     const me = getEmployeeById(db, actingEmployeeId);
     if (!me || !takesPartInAssignment(me)) return { ok: false, reason: "not_participating" };
+    const slot = getVacantSlot(db, offer.slotId);
+    if (slot && !isDayOff(slot.date, loadCalendar(db, slot.date, slot.date))) return { ok: false, reason: "not_weekend" };
     const shiftId = getLiveAssignment(db, assignmentId)?.shiftId;
     // Админ мог удалить запись вручную. «Беру» подтверждает назначение,
     // а создание смены остаётся действием админа.
     if (shiftId == null) return { ok: false, reason: "not_offered" };
+    if (slot && busyWith(db, actingEmployeeId, slot, { ignoreEntryId: shiftId }) != null) {
+      return { ok: false, reason: "busy" };
+    }
     confirmAssignment(db, assignmentId, shiftId);
     return offer;
   });
 }
 
-function pendingOffer(db: Db, assignmentId: number, actingEmployeeId: number, today: string): ConfirmOutcome {
+function pendingOffer(db: Db, assignmentId: number, actingEmployeeId: number, now: WeekendNow): ConfirmOutcome {
   const assignment = getAssignment(db, assignmentId);
   if (!assignment || assignment.employeeId !== actingEmployeeId) return { ok: false, reason: "not_yours" };
   if (assignment.status !== "offered") return { ok: false, reason: "not_offered" };
-  if (offerPassed(db, assignment.slotId, today)) return { ok: false, reason: "slot_passed" };
+  if (offerPassed(db, assignment.slotId, now)) return { ok: false, reason: "slot_passed" };
   return { ok: true, slotId: assignment.slotId };
 }
 
-export function declineOffer(db: Db, assignmentId: number, actingEmployeeId: number, today: string): ConfirmOutcome {
+export function declineOffer(db: Db, assignmentId: number, actingEmployeeId: number, now: WeekendNow): ConfirmOutcome {
   return db.transaction(() => {
-    const offer = pendingOffer(db, assignmentId, actingEmployeeId, today);
+    const offer = pendingOffer(db, assignmentId, actingEmployeeId, now);
     if (!offer.ok) return offer;
     const shiftId = getLiveAssignment(db, assignmentId)?.shiftId;
     if (shiftId == null) return { ok: false, reason: "not_offered" };
@@ -403,6 +419,6 @@ export function openSlotsForWorker(
   }));
 }
 
-export function myOffers(db: Db, employeeId: number): { assignment: WeekendAssignment; slot: VacantSlot }[] {
-  return listLiveOffersForEmployee(db, employeeId);
+export function myOffers(db: Db, employeeId: number, today?: string): { assignment: WeekendAssignment; slot: VacantSlot }[] {
+  return listLiveOffersForEmployee(db, employeeId, today);
 }

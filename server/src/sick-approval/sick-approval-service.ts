@@ -1,7 +1,8 @@
 import type { Bot } from "grammy";
+import { eq } from "drizzle-orm";
 import { eachDayIso, isAbsence, sickExtensionRuns, sickSpanIntersection, sickSpanShort, type SickApprovalRow, type SickSpan } from "@planer/shared";
 import type { Db } from "../db/client";
-import type { Handover, Shift } from "../db/schema";
+import { shifts, type Handover, type Shift } from "../db/schema";
 import { getEmployeeById, listAdmins } from "../repo/employees";
 import { recordAudit } from "../repo/audit";
 import { deleteShift, getShift, listEmployeeShiftsOverlapping } from "../repo/shifts";
@@ -227,6 +228,11 @@ export function reconcilePendingDateEditDb(db: Db, existing: Shift, updated: Shi
       ? null
       : sickSpanIntersection({ date: existing.approvedDate, endDate: existing.approvedEndDate }, updated);
   if (existing.approvedDate != null) setApprovedSpan(db, updated.id, kept);
+  // Если старые срочные передачи уже отменены и живых не осталось, снимаем пометку «⚡ передача запущена без ОК».
+  if (updated.handoverForcedAt != null) {
+    const stillLive = listHandoversForEntry(db, updated.id).some((h) => h.status === "offered" || h.status === "fanned");
+    if (!stillLive) db.update(shifts).set({ handoverForcedAt: null }).where(eq(shifts.id, updated.id)).run();
+  }
   return { kind: "redraw", entryId: updated.id };
 }
 

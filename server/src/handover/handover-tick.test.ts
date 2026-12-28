@@ -44,8 +44,9 @@ function deps(db: Db) {
 
 type TestDb = ReturnType<typeof makeTestDb>;
 
+let nextTgId = 3000;
 function person(db: TestDb, displayName: string): number {
-  return db.insert(employees).values({ displayName }).returning().get().id;
+  return db.insert(employees).values({ displayName, telegramUserId: nextTgId++ }).returning().get().id;
 }
 
 function shift(db: TestDb, employeeId: number, date: string, start = "15:00", end = "23:00"): Shift {

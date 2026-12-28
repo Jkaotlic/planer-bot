@@ -240,9 +240,14 @@ function SlotCard({
               <span className="weekend-interest-name">{a.name}</span>
               <span className="status-chip">{a.status === "confirmed" ? "подтвердил" : "ждём ответа"}</span>
               <span className="employee-row-spacer" />
-              <button type="button" className="btn btn-secondary" disabled={busy} onClick={() => onUnassign(a.assignmentId)}>
-                Снять
-              </button>
+              <ConfirmButton
+                label="Снять"
+                question={`Снять ${a.name} с этой смены? Запись удалится, работнику придёт уведомление.`}
+                confirmLabel="Да, снять"
+                className="btn btn-secondary"
+                disabled={busy}
+                onConfirm={() => onUnassign(a.assignmentId)}
+              />
             </div>
           ))}
         </div>
@@ -252,8 +257,10 @@ function SlotCard({
         // Закрытая смена уже не набирает: «Назначить» обещал бы то, чего сервер
         // не сделает, — остаются только назначенные.
         assignees.length === 0 && <div className="weekend-slot-empty">Никого не назначили.</div>
-      ) : interested.length === 0 ? (
-        <div className="weekend-slot-empty">Пока никто не откликнулся — уведомление ушло всем.</div>
+      ) : interested.filter((p) => !assignedIds.has(p.employeeId)).length === 0 ? (
+        <div className="weekend-slot-empty">
+          {interested.length === 0 ? "Пока никто не откликнулся — уведомление ушло всем." : "Других желающих нет."}
+        </div>
       ) : (
         <div className="weekend-interest-list">
           {interested

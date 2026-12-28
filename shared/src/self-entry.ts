@@ -49,6 +49,9 @@ export interface SelfEntryAccess {
    * все ограничения ниже, кроме правил самой записи (`entry-schema.ts`).
    */
   admin?: boolean;
+  /** Исходная дата начала при правке: продление идущего больничного старше 7 дней
+   *  не должно упираться в `SICK_BACKDATE_DAYS`, пока дата начала не сдвинута назад. */
+  existingDate?: string;
 }
 
 function writableFor(access: SelfEntryAccess): ReadonlySet<EntryCategory> {
@@ -103,7 +106,8 @@ export function selfEntryRefusal(draft: SelfEntryDraft, today: string, access: S
   // случился. Смена и мероприятие — это план, и «поставить себе вчерашнюю
   // смену» переписывает отчётность, а не планирует.
   const earliest = draft.category === "sick_leave" ? -SICK_BACKDATE_DAYS : 0;
-  if (offset < earliest) {
+  const keepingSickStart = draft.category === "sick_leave" && access.existingDate != null && draft.date >= access.existingDate;
+  if (offset < earliest && !keepingSickStart) {
     if (draft.category === "sick_leave") {
       return `Больничный можно поставить не раньше чем за ${SICK_BACKDATE_DAYS} дней до сегодня — если нужно раньше, попроси админа`;
     }

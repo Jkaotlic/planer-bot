@@ -1,6 +1,6 @@
 import type { SwapStatus, SwapEvent, Shift } from "./types";
 import type { EntryCategory } from "./category";
-import { shiftsOverlap, shiftInterval } from "./overlap";
+import { shiftsOverlap, shiftInterval, entriesClash, type BusySpan } from "./overlap";
 import { absMinutes } from "./time";
 
 /** Верхняя граница просьбы автора обмена — общая для проверки на сервере
@@ -133,10 +133,10 @@ export interface SwapContext {
   toShift: Shift & Pick<ShiftKind, "category">;
   fromEmployeeId: number;
   toEmployeeId: number;
-  /** initiator's other shifts (excluding fromShift) */
-  fromOtherShifts: Shift[];
-  /** counterparty's other shifts (excluding toShift) */
-  toOtherShifts: Shift[];
+  /** initiator's other entries (excluding fromShift), including untimed absences */
+  fromOtherShifts: (Shift | BusySpan)[];
+  /** counterparty's other entries (excluding toShift), including untimed absences */
+  toOtherShifts: (Shift | BusySpan)[];
   /** current team wall-clock time */
   now: { date: string; time: string };
   /** Глобальный рубильник админа: обмены закрыты для всех. */
@@ -173,8 +173,14 @@ export function validateSwap(ctx: SwapContext): SwapValidation {
   if (isIdenticalShift(fromShift, toShift)) return { ok: false, reason: "identical-shift" };
 
   // After the swap: initiator works `toShift`, counterparty works `fromShift`.
-  if (fromOtherShifts.some((s) => shiftsOverlap(s, toShift))) return { ok: false, reason: "double-booking-from" };
-  if (toOtherShifts.some((s) => shiftsOverlap(s, fromShift))) return { ok: false, reason: "double-booking-to" };
+  // Check via `entriesClash` so untimed absences (vacation, sick leave) and
+  // multi-day entries block the swap just like in handover and weekend flows.
+  const clash = (other: Shift | BusySpan, target: Shift & Pick<ShiftKind, "category">) =>
+    "id" in other && other.start != null && other.end != null && !("endDate" in other)
+      ? shiftsOverlap(other, target)
+      : entriesClash(other, target);
+  if (fromOtherShifts.some((s) => clash(s, toShift))) return { ok: false, reason: "double-booking-from" };
+  if (toOtherShifts.some((s) => clash(s, fromShift))) return { ok: false, reason: "double-booking-to" };
 
   return { ok: true };
 }

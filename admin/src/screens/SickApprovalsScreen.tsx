@@ -135,7 +135,11 @@ function ApprovalCard({ row, onDecide }: { row: SickApprovalRow; onDecide: (acti
         </button>
         <ConfirmButton
           label="❌ Отклонить"
-          question="Отклонить больничный? Запись удалится, работнику придёт письмо."
+          question={
+            row.approvedSpan
+              ? "Отклонить продление? Одобренные дни останутся, работнику придёт письмо."
+              : "Отклонить больничный? Запись удалится, работнику придёт письмо."
+          }
           confirmLabel="Да, отклонить"
           className="btn btn-danger"
           disabled={busy}

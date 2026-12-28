@@ -5,8 +5,14 @@ import { handoverCandidates } from "./candidates";
 
 type TestDb = ReturnType<typeof makeTestDb>;
 
-function person(db: TestDb, displayName: string, patch: { isActive?: boolean; excludedFromSwaps?: boolean } = {}): number {
-  return db.insert(employees).values({ displayName, ...patch }).returning().get().id;
+let nextTgId = 1000;
+function person(
+  db: TestDb,
+  displayName: string,
+  patch: { isActive?: boolean; excludedFromSwaps?: boolean; telegramUserId?: number | null; botBlockedAt?: Date | null } = {},
+): number {
+  const tg = patch.telegramUserId === undefined ? nextTgId++ : patch.telegramUserId;
+  return db.insert(employees).values({ displayName, ...patch, telegramUserId: tg }).returning().get().id;
 }
 
 function entry(
@@ -121,5 +127,14 @@ describe("who can be offered a shift", () => {
     entry(db, igor, { date: "2026-08-11", start: "22:00", end: "08:00" });
     const shift = entry(db, anya, { date: "2026-08-12", start: "07:00", end: "16:00" });
     expect(handoverCandidates(db, shift).map((e) => e.id)).toEqual([mark]);
+  });
+
+  it("исключает коллег без Telegram и с заблокированным ботом", () => {
+    const db = makeTestDb();
+    const anya = person(db, "Аня");
+    person(db, "БезТГ", { telegramUserId: null });
+    person(db, "Заблокировал", { botBlockedAt: new Date("2026-08-01T00:00:00Z") });
+    const mark = person(db, "Марк");
+    expect(handoverCandidates(db, entry(db, anya)).map((e) => e.id)).toEqual([mark]);
   });
 });

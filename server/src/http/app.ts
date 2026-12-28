@@ -2158,12 +2158,13 @@ export function createApp(deps: AppDeps): Hono<Env> {
 
   /** Journals a swap that expired on its own and tells the side that wasn't
    *  looking — the initiator, who proposed it and did nothing since. */
-  const announceExpiredSwap = async (request: SwapRequest, actorEmployeeId: number): Promise<void> => {
+  const announceExpiredSwap = async (request: SwapRequest, actorEmployeeId: number, reason?: string): Promise<void> => {
     const payload = swapAuditPayload(request);
-    recordAudit(db, "swap_expired", actorEmployeeId, payload);
+    const cause = reason === "from-shift-in-past" || reason === "to-shift-in-past" ? "date_passed" : "shift_changed";
+    recordAudit(db, "swap_expired", actorEmployeeId, { ...payload, cause });
     if (!bot) return;
     const tg = tgOf(request.fromEmployeeId);
-    if (tg != null) await notifyUser(bot, tg, swapExpiredText(payload, "shift_changed"));
+    if (tg != null) await notifyUser(bot, tg, swapExpiredText(payload, cause));
   };
 
   app.post("/api/swaps", requireAuth(db, config.jwtSecret), async (c) => {
@@ -2199,8 +2200,11 @@ export function createApp(deps: AppDeps): Hono<Env> {
     if (!res.ok) {
       // A failure that also retired the request for good: the tapper reads why in
       // this response, the initiator hears nothing unless we say so here.
-      if (res.expired) await announceExpiredSwap(res.expired, c.get("auth").employeeId);
+      if (res.expired) await announceExpiredSwap(res.expired, c.get("auth").employeeId, res.reason);
       return c.json({ error: res.reason }, 400);
+    }
+    if (res.cancelledHandovers && res.cancelledHandovers.length > 0) {
+      await notifyCancelledHandovers(sickApprovalDeps(bot ?? null, db, config), res.cancelledHandovers, { byAdmin: true });
     }
     // The caller is the counterparty — acceptSwap only succeeds when req.toEmployeeId
     // === the acting employee — so they are the actor of "accepted", not the initiator.
@@ -2555,7 +2559,7 @@ export function createApp(deps: AppDeps): Hono<Env> {
   // Worker: express interest in a slot (idempotent)
   app.post("/api/weekend/slots/:id/interest", requireAuth(db, config.jwtSecret), (c) => {
     const slotId = Number(c.req.param("id"));
-    const res = expressInterest(db, slotId, c.get("auth").employeeId, teamNow(config.teamTz).date);
+    const res = expressInterest(db, slotId, c.get("auth").employeeId, teamNow(config.teamTz));
     if (!res.ok) return c.json({ error: res.reason }, 400);
     const slot = getVacantSlot(db, slotId);
     recordAudit(db, "weekend_interest", c.get("auth").employeeId, {
@@ -2570,7 +2574,7 @@ export function createApp(deps: AppDeps): Hono<Env> {
   // Worker: «Передумал» — снять свой «Хочу», пока не назначили.
   app.delete("/api/weekend/slots/:id/interest", requireAuth(db, config.jwtSecret), (c) => {
     const slotId = Number(c.req.param("id"));
-    const res = withdrawInterest(db, slotId, c.get("auth").employeeId);
+    const res = withdrawInterest(db, slotId, c.get("auth").employeeId, teamNow(config.teamTz));
     if (!res.ok) return c.json({ error: res.reason }, 400);
     if (!res.removed) return c.json({ ok: true });
     const slot = getVacantSlot(db, slotId);
@@ -2585,12 +2589,12 @@ export function createApp(deps: AppDeps): Hono<Env> {
 
   // Worker: my offered/confirmed weekend assignments
   app.get("/api/weekend/offers", requireAuth(db, config.jwtSecret), (c) =>
-    c.json({ offers: myOffers(db, c.get("auth").employeeId) }),
+    c.json({ offers: myOffers(db, c.get("auth").employeeId, teamNow(config.teamTz).date) }),
   );
 
   // Worker: confirm an offer -> creates a weekend_work shift
   app.post("/api/weekend/offers/:id/confirm", requireAuth(db, config.jwtSecret), async (c) => {
-    const res = confirmOffer(db, Number(c.req.param("id")), c.get("auth").employeeId, teamNow(config.teamTz).date);
+    const res = confirmOffer(db, Number(c.req.param("id")), c.get("auth").employeeId, teamNow(config.teamTz));
     if (!res.ok) return c.json({ error: res.reason }, 400);
     const slot = getVacantSlot(db, res.slotId);
     const name = nameOf(c.get("auth").employeeId) ?? "Работник";
@@ -2606,7 +2610,7 @@ export function createApp(deps: AppDeps): Hono<Env> {
 
   // Worker: decline an offer -> slot reopens
   app.post("/api/weekend/offers/:id/decline", requireAuth(db, config.jwtSecret), async (c) => {
-    const res = declineOffer(db, Number(c.req.param("id")), c.get("auth").employeeId, teamNow(config.teamTz).date);
+    const res = declineOffer(db, Number(c.req.param("id")), c.get("auth").employeeId, teamNow(config.teamTz));
     if (!res.ok) return c.json({ error: res.reason }, 400);
     const slot = getVacantSlot(db, res.slotId);
     const name = nameOf(c.get("auth").employeeId) ?? "Работник";

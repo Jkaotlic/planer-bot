@@ -21,7 +21,7 @@ import {
 } from "../repo/employees";
 import { acceptSwap, declineSwap } from "../swap/swap-service";
 import { expressInterest, confirmOffer, declineOffer } from "../weekend/weekend-service";
-import { declineHandover, takeHandover } from "../handover/handover-service";
+import { declineHandover, notifyCancelledHandovers, takeHandover } from "../handover/handover-service";
 import { createHandoverMessenger } from "../handover/handover-messenger";
 import { approveSickLeave, isCurrentApprovalMessage, rejectSickLeave, sickApprovalDeps } from "../sick-approval/sick-approval-service";
 import { getVacantSlot } from "../repo/weekend";
@@ -1680,10 +1680,11 @@ export function createBot(deps: BotDeps): Bot {
     if (!res.ok) {
       if (res.expired) {
         const payload = swapAuditPayload(db, res.expired);
-        recordAudit(db, "swap_expired", me.id, payload);
+        const cause = res.reason === "from-shift-in-past" || res.reason === "to-shift-in-past" ? "date_passed" : "shift_changed";
+        recordAudit(db, "swap_expired", me.id, { ...payload, cause });
         await safeAnswer(ctx, { text: reasonToRu(res.reason) }, "swap expired answer");
         const initiatorTg = getEmployeeById(db, res.expired.fromEmployeeId)?.telegramUserId;
-        if (initiatorTg != null) inBackground("swap expired notify", notifyUser(bot, initiatorTg, swapExpiredText(payload, "shift_changed")));
+        if (initiatorTg != null) inBackground("swap expired notify", notifyUser(bot, initiatorTg, swapExpiredText(payload, cause)));
       } else {
         await safeAnswer(ctx, { text: reasonToRu(res.reason) }, "swap refusal answer");
       }
@@ -1710,6 +1711,13 @@ export function createBot(deps: BotDeps): Bot {
         await notifyUser(bot, initiatorTg, action === "accept" ? swapAcceptedText(auditPayload) : swapDeclinedText(auditPayload));
       }
       if (action === "accept") {
+        if (res.cancelledHandovers && res.cancelledHandovers.length > 0) {
+          await notifyCancelledHandovers(
+            { db, config, messenger: createHandoverMessenger(bot, db) },
+            res.cancelledHandovers,
+            { byAdmin: true },
+          );
+        }
         await notifyAdmins(
           bot,
           db,
@@ -1741,7 +1749,8 @@ export function createBot(deps: BotDeps): Bot {
       return;
     }
     const me = who.me;
-    const res = expressInterest(db, slotId, me.id, teamNow(config.teamTz).date);
+    const now = teamNow(config.teamTz);
+    const res = expressInterest(db, slotId, me.id, now);
     if (!res.ok) {
       // This button is months old by the time some of these fire — «Слот не найден»
       // for every refusal told people the wrong thing about a slot that exists.
@@ -1749,10 +1758,19 @@ export function createBot(deps: BotDeps): Bot {
         res.reason === "not_open" ? "Уже разобрали"
         : res.reason === "slot_passed" ? "Эта смена уже прошла"
         : res.reason === "not_active" ? "Ты в архиве — напиши админу"
+        : res.reason === "excluded" ? "Ты сейчас не участвуешь в раздаче выходных"
+        : res.reason === "not_weekend" ? "Этот день больше не выходной"
         : "Слот не найден";
       await ctx.answerCallbackQuery({ text });
       return;
     }
+    const slot = getVacantSlot(db, slotId);
+    recordAudit(db, "weekend_interest", me.id, {
+      slotId,
+      slot: slot ? slotLineOf(slot) : null,
+      employeeId: me.id,
+      employeeName: me.displayName,
+    });
     await ctx.answerCallbackQuery({ text: "Записал 🙋" });
     // drop the button — interest recorded. Через safeEdit, как и три других
     // косметических edit'а в файле: без него сбой этого вызова долетал бы до
@@ -1771,22 +1789,29 @@ export function createBot(deps: BotDeps): Bot {
       return;
     }
     const me = who.me;
-    const today = teamNow(config.teamTz).date;
-    const res = action === "confirm" ? confirmOffer(db, id, me.id, today) : declineOffer(db, id, me.id, today);
+    const now = teamNow(config.teamTz);
+    const res = action === "confirm" ? confirmOffer(db, id, me.id, now) : declineOffer(db, id, me.id, now);
     if (!res.ok) {
       const text =
         res.reason === "not_yours" ? "Это не твой оффер"
         : res.reason === "not_offered" ? "Уже обработано"
         : res.reason === "slot_passed" ? "Этот выходной уже прошёл"
         : res.reason === "not_participating" ? "Ты сейчас не участвуешь в раздаче выходных"
+        : res.reason === "not_weekend" ? "Этот день больше не выходной"
+        : res.reason === "busy" ? "У тебя на это время уже стоит другая запись"
         : "Не получилось";
       await ctx.answerCallbackQuery({ text });
       return;
     }
-    await safeAnswer(ctx, { text: action === "confirm" ? "Беру ✅" : "Отказ" }, "weekend answer");
-
     const slot = getVacantSlot(db, res.slotId);
     const slotLine = slot ? slotLineOf(slot) : "выходную смену";
+    recordAudit(
+      db,
+      action === "confirm" ? "weekend_offer_confirmed" : "weekend_offer_declined",
+      me.id,
+      { slotId: res.slotId, slot: slot ? slotLineOf(slot) : null, employeeId: me.id, employeeName: me.displayName },
+    );
+    await safeAnswer(ctx, { text: action === "confirm" ? "Беру ✅" : "Отказ" }, "weekend answer");
     inBackground(
       "weekend notify admins",
       notifyAdmins(

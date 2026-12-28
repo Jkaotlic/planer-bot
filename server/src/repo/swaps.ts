@@ -95,11 +95,23 @@ export function listPendingSwapsForShift(db: Db, shiftId: number): SwapRequest[]
 
 /** Висящие заявки с датами обеих смен — для тика просрочки. Заявку с
  *  обнулённой сменой гасит удаление записи, тику она не нужна. */
-export function listPendingSwapsWithDates(db: Db): Array<{ request: SwapRequest; fromDate: string; toDate: string }> {
+export function listPendingSwapsWithDates(db: Db): Array<{
+  request: SwapRequest;
+  fromDate: string;
+  fromStart: string | null;
+  toDate: string;
+  toStart: string | null;
+}> {
   const fromShift = alias(shifts, "from_shift");
   const toShift = alias(shifts, "to_shift");
   return db
-    .select({ request: swapRequests, fromDate: fromShift.date, toDate: toShift.date })
+    .select({
+      request: swapRequests,
+      fromDate: fromShift.date,
+      fromStart: fromShift.start,
+      toDate: toShift.date,
+      toStart: toShift.start,
+    })
     .from(swapRequests)
     .innerJoin(fromShift, eq(swapRequests.fromShiftId, fromShift.id))
     .innerJoin(toShift, eq(swapRequests.toShiftId, toShift.id))

@@ -1,4 +1,4 @@
-import { and, asc, eq, gte, inArray, isNull } from "drizzle-orm";
+import { and, asc, eq, gte, inArray, isNull, sql } from "drizzle-orm";
 import type { Db } from "../db/client";
 import { handoverDeclines, handovers, shifts, type Handover, type NewHandover } from "../db/schema";
 
@@ -110,7 +110,7 @@ export function listOpenDrafts(db: Db, employeeId: number, fromDate: string, lim
         eq(handovers.fromEmployeeId, employeeId),
         eq(handovers.status, "offered"),
         isNull(handovers.offeredToEmployeeId),
-        gte(shifts.date, fromDate),
+        gte(sql`coalesce(${shifts.endDate}, ${shifts.date})`, fromDate),
       ),
     )
     .orderBy(asc(shifts.date), asc(handovers.id))

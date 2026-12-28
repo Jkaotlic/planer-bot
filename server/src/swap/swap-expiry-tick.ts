@@ -1,5 +1,5 @@
 import type { Bot } from "grammy";
-import { addDaysIso } from "@planer/shared";
+import { absMinutes, addDaysIso } from "@planer/shared";
 import type { Db } from "../db/client";
 import { listPendingSwapsWithDates, expireSwapIfPending } from "../repo/swaps";
 import { recordAudit } from "../repo/audit";
@@ -24,9 +24,12 @@ const NOTIFY_WITHIN_DAYS = 2;
  */
 export async function runSwapExpiryTick(db: Db, bot: Bot | null, now: { date: string; time: string }): Promise<number> {
   let expired = 0;
-  for (const { request, fromDate, toDate } of listPendingSwapsWithDates(db)) {
+  const nowAbs = absMinutes(now.date, now.time);
+  for (const { request, fromDate, fromStart, toDate, toStart } of listPendingSwapsWithDates(db)) {
     const earliest = fromDate < toDate ? fromDate : toDate;
-    if (earliest >= now.date) continue;
+    const fromPassed = fromStart != null ? absMinutes(fromDate, fromStart) <= nowAbs : fromDate < now.date;
+    const toPassed = toStart != null ? absMinutes(toDate, toStart) <= nowAbs : toDate < now.date;
+    if (!fromPassed && !toPassed) continue;
     // Список читан один раз, а дальше на каждую заявку — `await notifyUser`: за
     // это время другую заявку из того же списка успевают принять/отклонить/
     // отменить с другого конца. `expireSwapIfPending` пишет `expired` только если

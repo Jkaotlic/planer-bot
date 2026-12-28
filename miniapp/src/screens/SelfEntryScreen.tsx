@@ -367,14 +367,15 @@ export function SelfEntryScreen({
   const rangeInverted = absence && !!endDate && endDate < date;
   // Админская ручка пускает запись через полночь (ночное дежурство 20:00–08:00), как и
   // обе админские формы; «конец раньше начала» — правило только для своей ручки работника.
-  const timesInverted = !absence && !adminRoute && end <= start;
+  // Ночные смены (end < start) разрешены сервером; запрещено только совпадение начала и конца.
+  const timesInverted = !absence && !adminRoute && end === start;
 
   async function handleSubmit() {
     if (submitting) return;
     if (refusal) return setError(refusal);
     if (titleMissing) return setError("Назови мероприятие — иначе админ не поймёт, что это.");
     if (rangeInverted) return setError("«По» раньше, чем «с».");
-    if (timesInverted) return setError("Конец раньше начала.");
+    if (timesInverted) return setError("Начало и конец не могут совпадать.");
     setSubmitting(true);
     setError(null);
     try {

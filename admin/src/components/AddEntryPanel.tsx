@@ -476,7 +476,11 @@ export function AddEntryPanel({
               </button>
               <ConfirmButton
                 label="❌ Отклонить"
-                question="Отклонить больничный? Запись удалится, работнику придёт письмо."
+                question={
+                  existing.approvedSpan
+                    ? "Отклонить продление? Одобренные дни останутся, работнику придёт письмо."
+                    : "Отклонить больничный? Запись удалится, работнику придёт письмо."
+                }
                 confirmLabel="Да, отклонить"
                 className="btn btn-danger"
                 disabled={busy}

@@ -269,9 +269,13 @@ function SlotCard({
               <span style={{ fontSize: "var(--app-text-meta)", color: "var(--tgui--hint_color)", whiteSpace: "nowrap" }}>
                 {a.status === "confirmed" ? "подтвердил" : "ждём ответа"}
               </span>
-              <ActionButton compact disabled={busy} onClick={() => onUnassign(a.assignmentId)}>
-                Снять
-              </ActionButton>
+              <ConfirmButton
+                label="Снять"
+                question={`Снять ${a.name} с этой смены? Запись удалится, работнику придёт уведомление.`}
+                confirmLabel="Да, снять"
+                disabled={busy}
+                onConfirm={() => onUnassign(a.assignmentId)}
+              />
             </div>
           ))}
         </div>

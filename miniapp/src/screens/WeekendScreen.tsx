@@ -31,6 +31,7 @@ export interface WeekendScreenProps {
 /** "Работа в выходные": weekend/holiday shifts up for grabs, and offers an admin addressed to you. */
 export function WeekendScreen({ slots, offers, busySlotIds, busyOfferIds, slotErrors, offerErrors, onInterest, onWithdrawInterest, onConfirm, onDecline }: WeekendScreenProps) {
   const liveOffers = offers.filter((o) => o.assignment.status !== "declined");
+  const myOfferStatusBySlot = new Map(liveOffers.map((o) => [o.slot.id, o.assignment.status]));
 
   return (
     <Screen title="Работа в выходные" subtitle="Нажми «Хочу» — админ распределит по-честному.">
@@ -56,6 +57,7 @@ export function WeekendScreen({ slots, offers, busySlotIds, busyOfferIds, slotEr
             <SlotCard
               key={view.slot.id}
               view={view}
+              myOfferStatus={myOfferStatusBySlot.get(view.slot.id)}
               busy={busySlotIds.has(view.slot.id)}
               error={slotErrors.get(view.slot.id)}
               onInterest={() => onInterest(view.slot.id)}
@@ -78,7 +80,21 @@ function hoursLabel(hours: number): string {
   return `${rounded} ${pluralizeRu(Math.round(hours), "час", "часа", "часов")}`;
 }
 
-function SlotCard({ view, busy, error, onInterest, onWithdraw }: { view: WeekendSlotView; busy: boolean; error?: string; onInterest: () => void; onWithdraw: () => void }) {
+function SlotCard({
+  view,
+  myOfferStatus,
+  busy,
+  error,
+  onInterest,
+  onWithdraw,
+}: {
+  view: WeekendSlotView;
+  myOfferStatus?: "offered" | "confirmed" | "declined";
+  busy: boolean;
+  error?: string;
+  onInterest: () => void;
+  onWithdraw: () => void;
+}) {
   const { slot, interested, assignees } = view;
   return (
     <Card>
@@ -91,7 +107,11 @@ function SlotCard({ view, busy, error, onInterest, onWithdraw }: { view: Weekend
       {/* Everyone can see who's going, not just admins. */}
       {assignees.length > 0 && <MetaLine icon="👥">Выходят: {assignees.map((a) => a.name).join(", ")}</MetaLine>}
       <div style={{ marginTop: 10 }}>
-        {interested ? (
+        {myOfferStatus === "confirmed" ? (
+          <StatusPill tone="ok">✓ Ты выходишь</StatusPill>
+        ) : myOfferStatus === "offered" ? (
+          <StatusPill tone="need">Тебя назначили — ответь выше</StatusPill>
+        ) : interested ? (
           // Подтверждения не нужно: «Хочу» можно нажать снова.
           <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
             <StatusPill tone="ok">✓ Ты в списке — ждём решения админа</StatusPill>

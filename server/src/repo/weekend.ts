@@ -1,4 +1,4 @@
-import { and, count, eq, gte, inArray, isNull, lte, like, notInArray, or, type SQL } from "drizzle-orm";
+import { and, count, eq, gte, inArray, isNotNull, isNull, lte, like, notInArray, or, sql, type SQL } from "drizzle-orm";
 import type { Db } from "../db/client";
 import {
   shifts,
@@ -170,12 +170,12 @@ const linkedWeekendWork = and(
 );
 
 /**
- * The schedule can be edited independently. An offered assignment only applies
- * to the time and worker who were asked. For a confirmed assignment, schedule
- * edits to the date or hours already flow through to payroll.
+ * Живое назначение: подтверждённое или предложенное, пока его смена
+ * `weekend_work` остаётся на этом же сотруднике. Правка времени/даты смены
+ * админом больше не подвешивает оффер: реальные часы приходят из `shifts`.
  */
 function liveAssignmentsQuery(db: Db, filter: SQL | undefined) {
-  return db.select({ assignment: weekendAssignments, slot: vacantSlots })
+  return db.select({ assignment: weekendAssignments, slot: vacantSlots, shift: shifts })
     .from(weekendAssignments)
     .innerJoin(vacantSlots, eq(vacantSlots.id, weekendAssignments.slotId))
     .innerJoin(shifts, linkedWeekendWork)
@@ -183,12 +183,7 @@ function liveAssignmentsQuery(db: Db, filter: SQL | undefined) {
       filter,
       or(
         eq(weekendAssignments.status, "confirmed"),
-        and(
-          eq(weekendAssignments.status, "offered"),
-          eq(shifts.date, vacantSlots.date),
-          eq(shifts.start, vacantSlots.start),
-          eq(shifts.end, vacantSlots.end),
-        ),
+        eq(weekendAssignments.status, "offered"),
       ),
     ));
 }
@@ -201,8 +196,25 @@ export function listLiveAssignmentsForSlot(db: Db, slotId: number): WeekendAssig
   return liveAssignmentsQuery(db, eq(weekendAssignments.slotId, slotId)).all().map(({ assignment }) => assignment);
 }
 
-export function listLiveOffersForEmployee(db: Db, employeeId: number): { assignment: WeekendAssignment; slot: VacantSlot }[] {
-  return liveAssignmentsQuery(db, eq(weekendAssignments.employeeId, employeeId)).all();
+export function listLiveOffersForEmployee(
+  db: Db,
+  employeeId: number,
+  today?: string,
+): { assignment: WeekendAssignment; slot: VacantSlot }[] {
+  const filter = today
+    ? and(eq(weekendAssignments.employeeId, employeeId), gte(shifts.date, today))
+    : eq(weekendAssignments.employeeId, employeeId);
+  return liveAssignmentsQuery(db, filter).all().map(({ assignment, slot, shift }) => ({
+    assignment,
+    // Показываем фактические дату/время из расписания, чтобы после правки
+    // админом «Мои назначения» совпадали с «Моими сменами» и ведомостью.
+    slot: {
+      ...slot,
+      date: shift.date,
+      start: shift.start ?? slot.start,
+      end: shift.end ?? slot.end,
+    },
+  }));
 }
 
 export function findAssignment(db: Db, slotId: number, employeeId: number): WeekendAssignment | undefined {
@@ -244,22 +256,75 @@ export function listAssignmentsForEmployee(db: Db, employeeId: number): WeekendA
  * Confirmation belongs to the worker who accepted. If the entry was removed,
  * reassigned or changed to another category, that confirmation produces no row.
  */
+/**
+ * Фактическая работа в выходные для ведомости оплаты: все записи
+ * `weekend_work` в расписании с назначенным сотрудником, кроме неподтверждённых
+ * офферов (`status = 'offered'`) и смен, перекрытых отсутствием (`isAbsentOn`).
+ *
+ * Так ведомость не теряет смены, переданные по болезни (`handover`),
+ * переназначенные или поставленные админом вручную.
+ */
 export function listConfirmedWorkInRange(
   db: Db,
   from: string,
   to: string,
 ): { employeeId: number; date: string; start: string | null; end: string | null }[] {
-  return db
+  const offeredShiftIds = db
+    .select({ shiftId: weekendAssignments.shiftId })
+    .from(weekendAssignments)
+    .where(and(eq(weekendAssignments.status, "offered"), isNotNull(weekendAssignments.shiftId)))
+    .all()
+    .map((r) => r.shiftId!)
+    .filter((id) => id != null);
+
+  const workRows = db
     .select({
-      employeeId: weekendAssignments.employeeId,
+      id: shifts.id,
+      employeeId: shifts.employeeId,
       date: shifts.date,
       start: shifts.start,
       end: shifts.end,
+      category: shifts.category,
+      endDate: shifts.endDate,
     })
-    .from(weekendAssignments)
-    .innerJoin(shifts, linkedWeekendWork)
-    .where(and(eq(weekendAssignments.status, "confirmed"), gte(shifts.date, from), lte(shifts.date, to)))
+    .from(shifts)
+    .where(
+      and(
+        eq(shifts.category, "weekend_work"),
+        isNotNull(shifts.employeeId),
+        gte(shifts.date, from),
+        lte(shifts.date, to),
+        ...(offeredShiftIds.length > 0 ? [notInArray(shifts.id, offeredShiftIds)] : []),
+      ),
+    )
     .all();
+
+  if (workRows.length === 0) return [];
+  const allCovering = db
+    .select({
+      id: shifts.id,
+      employeeId: shifts.employeeId,
+      date: shifts.date,
+      endDate: shifts.endDate,
+      category: shifts.category,
+    })
+    .from(shifts)
+    .where(and(isNotNull(shifts.employeeId), lte(shifts.date, to), gte(sql`coalesce(${shifts.endDate}, ${shifts.date})`, from)))
+    .all();
+
+  const absenceCategories = new Set(["sick_leave", "vacation", "business_trip", "offsite"]);
+  return workRows
+    .filter(
+      (w) =>
+        !allCovering.some(
+          (a) =>
+            a.employeeId === w.employeeId &&
+            absenceCategories.has(a.category) &&
+            a.date <= w.date &&
+            (a.endDate ?? a.date) >= w.date,
+        ),
+    )
+    .map((w) => ({ employeeId: w.employeeId!, date: w.date, start: w.start, end: w.end }));
 }
 
 /**

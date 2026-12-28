@@ -292,14 +292,17 @@ describe("weekend market service", () => {
       expect(listShiftsByEmployee(db, worker.id).map((shift) => shift.id)).toEqual([replacement.id]);
     });
 
-    it("after an admin moves the shift, an old offer cannot delete or confirm it under the old hours", () => {
+    it("after an admin moves the shift, the live offer stays visible with the updated hours", () => {
       const { db, worker, slot, assignmentId, shiftId } = offered();
       updateShift(db, shiftId, { start: "14:00", end: "18:00" });
 
-      expect(declineOffer(db, assignmentId, worker.id, TEST_TODAY)).toEqual({ ok: false, reason: "not_offered" });
-      expect(myOffers(db, worker.id)).toEqual([]);
-      expect(assigneesForSlot(db, slot.id)).toEqual([]);
-      expect(getShift(db, shiftId)?.start).toBe("14:00");
+      const offers = myOffers(db, worker.id);
+      expect(offers).toHaveLength(1);
+      expect(offers[0]?.slot.start).toBe("14:00");
+      expect(offers[0]?.slot.end).toBe("18:00");
+      expect(assigneesForSlot(db, slot.id)).toHaveLength(1);
+      expect(declineOffer(db, assignmentId, worker.id, TEST_TODAY)).toEqual({ ok: true, slotId: slot.id });
+      expect(getShift(db, shiftId)).toBeUndefined();
     });
 
     it("an admin can send a fresh valid offer after the old shift is deleted", () => {

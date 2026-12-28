@@ -16,10 +16,10 @@ import {
 } from "@planer/shared";
 import type { Config } from "../../config";
 import type { Db } from "../../db/client";
-import { createShift, getShift, updateShift, deleteShift, expirePendingSwapsForShift } from "../../repo/shifts";
+import { createShift, getShift, updateShift, deleteShift, expirePendingSwapsForShift, listShiftsOverlapping } from "../../repo/shifts";
 import { getEmployeeById } from "../../repo/employees";
 import { listPendingSwapsForShift } from "../../repo/swaps";
-import type { SwapRequest } from "../../db/schema";
+import type { Handover, SwapRequest } from "../../db/schema";
 import { recordAudit } from "../../repo/audit";
 import { teamNow } from "../../util/team-time";
 import { entryAuditPayload, nameOf, swapAuditPayload } from "../../util/message-lines";
@@ -176,7 +176,7 @@ export function createMyEntryRoutes(deps: { db: Db; config: Config; bot?: Bot })
     // должен предложить его включить, а не сказать «так нельзя вообще».
     // Работник сюда не попадает: у него нет роли, и его отобьёт `selfEntryRefusal`
     // словами «Такую запись ставит админ» — тем же 400, что и до этой правки.
-    if (body.category === "shift" && me.isObserver && !ownShifts) {
+    if (body.category === "shift" && !me.isAdmin && me.isObserver && !ownShifts) {
       return c.json({ error: "Свой график выключен — включи его в настройках" }, 403);
     }
 
@@ -187,6 +187,14 @@ export function createMyEntryRoutes(deps: { db: Db; config: Config; bot?: Bot })
     if (refusal) return c.json({ error: refusal }, 400);
     const shape = shapeError(body);
     if (shape) return c.json({ error: shape }, 400);
+
+    if (body.category === "sick_leave") {
+      const end = body.endDate ?? body.date;
+      const overlap = listShiftsOverlapping(db, body.date, end).some(
+        (s) => s.employeeId === employeeId && s.category === "sick_leave",
+      );
+      if (overlap) return c.json({ error: "На эти даты у тебя уже стоит больничный" }, 409);
+    }
 
     const created = createShift(db, { ...rowFor(body), employeeId });
     recordAudit(db, "self_entry_created", employeeId, entryAuditPayload(db, created));
@@ -238,7 +246,7 @@ export function createMyEntryRoutes(deps: { db: Db; config: Config; bot?: Bot })
     const me = getEmployeeById(db, employeeId);
     if (!me) return c.json({ error: "not_found" }, 404);
     const ownShifts = canAddOwnShifts(me);
-    if (body.category === "shift" && me.isObserver && !ownShifts) {
+    if (body.category === "shift" && !me.isAdmin && me.isObserver && !ownShifts) {
       return c.json({ error: "Свой график выключен — включи его в настройках" }, 403);
     }
 
@@ -250,7 +258,7 @@ export function createMyEntryRoutes(deps: { db: Db; config: Config; bot?: Bot })
     // month could be rewritten as long as the new dates look fine.
     const editRefusal = selfEntryEditRefusal(existing, today, { ownShifts, admin: me.isAdmin });
     if (editRefusal) return c.json({ error: editRefusal }, 400);
-    const moveRefusal = selfEntryRefusal(body, today, { ownShifts, admin: me.isAdmin });
+    const moveRefusal = selfEntryRefusal(body, today, { ownShifts, admin: me.isAdmin, existingDate: existing.date });
     if (moveRefusal) return c.json({ error: moveRefusal }, 400);
     const shape = shapeError(body);
     if (shape) return c.json({ error: shape }, 400);
@@ -307,6 +315,7 @@ export function createMyEntryRoutes(deps: { db: Db; config: Config; bot?: Bot })
     // Set when a withdrawn extension also shortened the approved span: the admins' letter is
     // closed, so they would otherwise never learn the approved days got fewer.
     let noticeBefore: typeof existing | null = null;
+    let startedHandovers: Handover[] = [];
     if (pendingEdit) {
       await announcePendingDateEdit(approval, pendingEdit);
       if (pendingEdit.kind === "withdrawn") {
@@ -320,7 +329,7 @@ export function createMyEntryRoutes(deps: { db: Db; config: Config; bot?: Bot })
     } else if (updated.category === "sick_leave" && !me.isObserver) {
       const current = getShift(db, updated.id);
       if (current?.category === "sick_leave" && current.approvalRequestedAt == null && current.employeeId === employeeId) {
-        await startHandovers(handoverDeps(), { sickEntry: current, employeeId });
+        startedHandovers = await startHandovers(handoverDeps(), { sickEntry: current, employeeId });
       }
     }
     // A pending or re-asked sick leave already has its one letter (the request).
@@ -335,7 +344,10 @@ export function createMyEntryRoutes(deps: { db: Db; config: Config; bot?: Bot })
         selfEntryUpdatedText(nameOf(db, employeeId) ?? "Работник", noticeBefore ?? existing, getShift(db, updated.id) ?? updated, lines),
       );
     }
-    return c.json({ entry: getShift(db, updated.id) ?? updated });
+    return c.json({
+      entry: getShift(db, updated.id) ?? updated,
+      ...(startedHandovers.length > 0 ? { handovers: handoverDraftViews(db, startedHandovers) } : {}),
+    });
   });
 
   routes.delete("/api/my/entries/:id", requireAuth(db, config.jwtSecret), async (c) => {

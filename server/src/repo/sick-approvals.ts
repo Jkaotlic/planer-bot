@@ -47,7 +47,11 @@ export function claimPendingSickLeave(db: Db, id: number, approvedBy?: number | 
 export function setApprovedSpan(db: Db, id: number, span: SickSpan | null): Shift | undefined {
   return db
     .update(shifts)
-    .set({ approvedDate: span?.date ?? null, approvedEndDate: span?.endDate ?? null })
+    .set({
+      approvedDate: span?.date ?? null,
+      approvedEndDate: span?.endDate ?? null,
+      ...(span === null ? { approvedByEmployeeId: null } : {}),
+    })
     .where(eq(shifts.id, id))
     .returning()
     .get();
