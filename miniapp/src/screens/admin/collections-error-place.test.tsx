@@ -138,6 +138,7 @@ describe("отказ действия раскрытого сбора — в к�
     const el = await mount();
     await click(el, "Открыть");
     await click(el, "Удалить сбор");
+    await click(el, "Да, удалить");
     expectOnlyIn(el, "Удалить не вышло", "collection-close-card", ["collection-form-card", "collection-send-card"]);
   });
 

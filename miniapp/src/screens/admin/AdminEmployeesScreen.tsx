@@ -516,6 +516,7 @@ export function EmployeeRow({
           )}
           {onUnlink && linked && (
             <ConfirmButton
+              danger
               label="Отвязать TG"
               question={`Отвязать Telegram у ${employee.displayName}? Старая привязка сбросится, появится новая ссылка-приглашение.`}
               confirmLabel="Да, отвязать"
@@ -530,6 +531,7 @@ export function EmployeeRow({
           )}
           {confirmQuestion ? (
             <ConfirmButton
+              danger
               label={actionLabel}
               question={confirmQuestion}
               confirmLabel={`Да, ${actionLabel.toLowerCase()}`}

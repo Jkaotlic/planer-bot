@@ -152,11 +152,12 @@ function SickApprovalCard({ row, onDecide }: { row: SickApprovalRow; onDecide: (
           ⚡ передача запущена без ОК — смена была слишком близко
         </div>
       )}
-      <div style={{ display: "flex", gap: 8, marginTop: 8 }}>
+      <div style={{ display: "flex", flexWrap: "wrap", gap: 8, marginTop: 8 }}>
         <ActionButton kind="primary" stretched loading={busy} disabled={busy} onClick={() => void run(() => apiClient.approveSickLeave(row.id))}>
           ✅ ОК
         </ActionButton>
         <ConfirmButton
+          danger
           label="❌ Отклонить"
           question={
             row.approvedSpan

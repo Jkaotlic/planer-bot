@@ -60,9 +60,9 @@ describe("праздники на полоске дней админского �
     const thu = chips(await mount())[3]!;
     expect(thu.dataset.dayKind).toBe("holiday");
     expect(thu.textContent).toContain("🎉");
-    expect(thu.style.color).toContain("hint_color");
+    expect(thu.style.color).toContain("quiet-text");
     // Сосед без праздника — обычный цвет и без значка.
-    expect(chips(host!)[4]!.style.color).not.toContain("hint_color");
+    expect(chips(host!)[4]!.style.color).not.toContain("quiet-text");
     expect(chips(host!)[4]!.dataset.dayKind).toBeUndefined();
   });
 
@@ -71,9 +71,9 @@ describe("праздники на полоске дней админского �
     const sat = chips(el)[5]!;
     expect(sat.dataset.dayKind).toBe("workday");
     expect(sat.textContent).toContain("💼");
-    expect(sat.style.color).not.toContain("hint_color");
+    expect(sat.style.color).not.toContain("quiet-text");
     // Воскресенье без записи в календаре остаётся серым по правилу выходных.
-    expect(chips(el)[6]!.style.color).toContain("hint_color");
+    expect(chips(el)[6]!.style.color).toContain("quiet-text");
   });
 
   it("рабочий день в будни — обычная клетка: ни 💼, ни пометки вида", async () => {

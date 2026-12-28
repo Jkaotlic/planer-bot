@@ -30,6 +30,7 @@ import {
   type UpcomingBirthday,
 } from "../../api/client";
 import { CollapsibleArchive } from "../../components/CollapsibleArchive";
+import { ConfirmButton } from "../../components/ConfirmButton";
 import { initialsOf, personPalette } from "../../lib/people";
 import { withNotifyNotice } from "../../lib/shift";
 import { ActionButton, Card, Group, Hint, StatusPill } from "../../ui";
@@ -1012,6 +1013,7 @@ function CollectionEditor({
 
         {isBirthday && collection.employeeId != null && collection.collectUrl && collection.sendCount === 0 && collection.closedAt == null && !isCollectionOverdue(collection, today) && (
           <Cell
+            multiline
             after={
               <Switch
                 checked={Boolean(collection.autoSendOn)}
@@ -1087,17 +1089,15 @@ function CollectionEditor({
             осмысленной. Раунд дня рождения не удаляется вовсе — он выведен из
             даты рождения, и следующий проход завёл бы его заново. */}
         {!isBirthday && collection.sendCount === 0 && (
-          <ActionButton
-            kind="quiet"
+          <ConfirmButton
             danger
-            compact
-            stretched
+            label="Удалить сбор"
+            question="Удалить сбор? Это нельзя отменить."
+            confirmLabel="Да, удалить"
             loading={deleting}
             disabled={busy}
-            onClick={() => void handleDelete()}
-          >
-            Удалить сбор
-          </ActionButton>
+            onConfirm={() => void handleDelete()}
+          />
         )}
 
         {error && errorAt === "close" && <div style={ERROR_STYLE}>{error}</div>}

@@ -49,7 +49,7 @@ export function PollCard({ poll: initial }: { poll: PollView }) {
   const refresh = () => attempt(async () => setPoll(await apiClient.getPoll(poll.id)), false);
   return (
     <Card>
-      <div style={{ fontWeight: 600, fontSize: "var(--app-text-body)" }}>🗳 {poll.question}</div>
+      <div style={{ fontWeight: 600, fontSize: "var(--app-text-body)", overflowWrap: "anywhere" }}>🗳 {poll.question}</div>
       <div style={{ color: "var(--tgui--hint_color)", fontSize: "var(--app-text-meta)" }}>{poll.creatorName} · {status}{telegram ? " · Telegram" : ""}</div>
       {poll.open && !telegram && (
         <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
@@ -101,14 +101,14 @@ export function PollCard({ poll: initial }: { poll: PollView }) {
       )}
       {remindResult && <div style={{ fontSize: "var(--app-text-meta)", color: "var(--tgui--hint_color)" }}>{remindResult}</div>}
       {poll.canManage && poll.open && (
-        <div style={{ display: "flex", gap: 8 }}>
+        <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
           <ConfirmButton label="Закрыть и разослать итог" question={closePollQuestion(poll)} confirmLabel="Закрыть"
             onConfirm={() => run(() => apiClient.closePoll(poll.id))} disabled={busy} />
-          <ConfirmButton label="Отменить" question={cancelPollQuestion(poll)} confirmLabel="Отменить"
+          <ConfirmButton danger label="Отменить" question={cancelPollQuestion(poll)} confirmLabel="Отменить"
             onConfirm={() => run(() => apiClient.cancelPoll(poll.id))} disabled={busy} />
         </div>
       )}
-      {error && <div style={{ color: "var(--tgui--destructive_text_color)", fontSize: "var(--app-text-meta)" }}>{error}</div>}
+      {error && <div role="alert" style={{ color: "var(--tgui--destructive_text_color)", fontSize: "var(--app-text-meta)" }}>{error}</div>}
     </Card>
   );
 }

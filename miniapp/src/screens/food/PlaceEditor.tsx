@@ -3,7 +3,7 @@ import { Input } from "@telegram-apps/telegram-ui";
 import { FOOD_MENU_FULL_HINT, FOOD_MENU_MAX, FOOD_TEXT_MAX, placeMenuFromRows, placeRowsFromMenu, priceDigits, type PlaceEditorRow } from "@planer/shared";
 import { apiClient, type PlaceView } from "../../api/client";
 import { useTelegramBack } from "../../lib/telegram-back";
-import { ActionButton } from "../../ui";
+import { ActionButton, Card } from "../../ui";
 
 /**
  * Место и его меню. Цена вводится строкой и переводится в число только при
@@ -40,15 +40,17 @@ export function PlaceEditor({ place, onSaved, onCancel }: { place: PlaceView | n
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 10, padding: "16px var(--app-gutter) calc(24px + var(--app-inset-bottom))" }}>
       <h1 className="ui-screen__title">{place ? "Место" : "Новое место"}</h1>
-      <Input header="Название" name="place-name" maxLength={FOOD_TEXT_MAX} value={name} onChange={(e) => setName(e.target.value)} disabled={busy} />
+      <Card>
+        <Input header="Название" name="place-name" maxLength={FOOD_TEXT_MAX} value={name} onChange={(e) => setName(e.target.value)} disabled={busy} />
+      </Card>
       {rows.map((r, i) => (
         // Ширина фиксируется на ОБЁРТКЕ, а не на самом `Input`: `style`,
         // переданный `Input`, ложится на внутренний `<input>`, а не на его
         // враппер telegram-ui — тот держит свою ширину независимо (замерено
         // Playwright на 320/360px, см. отчёт задачи), и без обёртки поле
         // «Блюдо» на 320px схлопывалось до 0.
-        <div key={r.id ?? `new-${i}`} data-testid="dish-row" className="food-dish-row" style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-          <div style={{ display: "flex", gap: 6, alignItems: "flex-end" }}>
+        <Card key={r.id ?? `new-${i}`} data-testid="dish-row" className="food-dish-row">
+          <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
             <div style={{ flex: 1, minWidth: 0 }}>
               <Input name={`dish-name-${i}`} placeholder="Блюдо" maxLength={FOOD_TEXT_MAX} value={r.name} onChange={(e) => patch(i, { name: e.target.value })} disabled={busy} />
             </div>
@@ -56,7 +58,7 @@ export function PlaceEditor({ place, onSaved, onCancel }: { place: PlaceView | n
               <Input name={`dish-price-${i}`} placeholder={r.unit === "kg" ? "₽ за шаг" : "₽ за шт"} inputMode="numeric" value={r.price}
                 onChange={(e) => patch(i, { price: priceDigits(e.target.value) })} disabled={busy} />
             </div>
-            <ActionButton compact kind="quiet" onClick={() => setRows((prev) => prev.filter((_, j) => j !== i))} disabled={busy}>✕</ActionButton>
+            <ActionButton compact kind="quiet" danger aria-label="Удалить блюдо" onClick={() => setRows((prev) => prev.filter((_, j) => j !== i))} disabled={busy}>✕</ActionButton>
           </div>
           {/* Единица — вторым рядом: в один с названием, ценой и ✕ она не помещается на 320 px.
               Переключение единицы не трогает `step`: шаг, набранный для кг, переживает «шт» и возвращается. */}
@@ -72,7 +74,7 @@ export function PlaceEditor({ place, onSaved, onCancel }: { place: PlaceView | n
               </div>
             )}
           </div>
-        </div>
+        </Card>
       ))}
       {rows.length < FOOD_MENU_MAX ? (
         <ActionButton compact onClick={() => setRows((prev) => [...prev, { name: "", price: "", unit: "pcs", step: "" }])} disabled={busy}>+ Блюдо</ActionButton>

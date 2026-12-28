@@ -622,8 +622,8 @@ function DayChip({ iso, active, isToday, short, calendar, onSelect }: { iso: str
   const kind = specialDayKind(iso, calendar.get(iso));
   // Невыбранный день — карточкой: холст теперь `secondary_bg_color`, и клетка
   // этого цвета на нём не читалась бы вовсе.
-  const bg = active ? "var(--tgui--button_color)" : "var(--app-card)";
-  const fg = active ? "var(--tgui--button_text_color)" : weekend ? "var(--tgui--hint_color)" : "var(--tgui--text_color)";
+  const bg = active ? "var(--app-action-background)" : "var(--app-card)";
+  const fg = active ? "#fff" : weekend ? "var(--app-quiet-text)" : "var(--tgui--text_color)";
   return (
     <button
       type="button"
@@ -1115,7 +1115,7 @@ function EntryForm({ employees, templates, existing, defaultDate, calendar, onCa
       )}
 
       {existing?.pending && (
-        <div style={{ display: "flex", gap: 8, marginTop: 4 }}>
+        <div style={{ display: "flex", flexWrap: "wrap", gap: 8, marginTop: 4 }}>
           <ActionButton
             kind="primary"
             stretched
@@ -1126,6 +1126,7 @@ function EntryForm({ employees, templates, existing, defaultDate, calendar, onCa
             ✅ ОК
           </ActionButton>
           <ConfirmButton
+            danger
             label="❌ Отклонить"
             question="Отклонить больничный? Запись удалится, работнику придёт письмо."
             confirmLabel="Да, отклонить"

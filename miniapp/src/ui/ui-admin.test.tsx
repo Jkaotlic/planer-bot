@@ -239,13 +239,15 @@ describe("ui.css: что нельзя потерять", () => {
     // Не в `Card flush`: там отступы задают сами строки (настройки работника).
     const start = css.indexOf(".ui-card:not(.ui-card--flush) div:has(> label > input");
     expect(start).toBeGreaterThanOrEqual(0);
-    expect(css.slice(start, css.indexOf("}", start))).toContain("padding-inline: 0");
+    const body = css.slice(start, css.indexOf("}", start));
+    expect(body).toContain("padding-left: 0");
+    expect(body).toContain("padding-right: 0");
   });
 
-  it("обёртка Input в строке блюда (вне карточки) теряет отступ 22px — иначе поле шага в 80px схлопывается", () => {
-    const start = css.indexOf(".food-dish-row div:has(> label > input");
+  it("поле шага в строке блюда не использует :has() — работает и на iOS 14", () => {
+    const start = css.indexOf(".food-dish-step input");
     expect(start).toBeGreaterThanOrEqual(0);
-    expect(css.slice(start, css.indexOf("}", start))).toContain("padding-inline: 0");
+    expect(css.slice(start, css.indexOf("}", start))).toContain("min-width: 0");
   });
 
   it("danger красит текст токеном destructive_text_color", () => {

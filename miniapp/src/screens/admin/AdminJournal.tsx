@@ -83,7 +83,7 @@ function Swatch({ accent }: { accent: ShiftCountsKind["accent"] }) {
       style={{
         flex: "none", display: "inline-block", width: 8, height: 8, borderRadius: 2,
         background: accent ? (SCHEDULE_ACCENT_PALETTES[accent]?.bg ?? "var(--tgui--hint_color)") : "var(--tgui--hint_color)",
-        boxShadow: "0 0 0 1px rgba(0,0,0,.15)",
+        boxShadow: "0 0 0 1px rgb(128 128 128 / 35%)",
       }}
     />
   );
@@ -297,9 +297,9 @@ function ByPerson({ report }: { report: ShiftCountsReport }) {
             {SHIFT_COUNTS_GROUPS.map((g) => {
               const value = row.byGroup[g];
               return (
-                <div key={g} style={{ flex: 1, padding: "6px 8px", borderRadius: 10, background: heatBackground(g, value ? 1 : 0) }}>
-                  <div style={{ fontSize: "var(--app-text-head)", fontWeight: 700, color: value ? undefined : "var(--tgui--hint_color)" }}>{value}</div>
-                  <div style={{ fontSize: 11, color: "var(--tgui--hint_color)" }}>{SHIFT_COUNTS_GROUP_TITLES[g]}</div>
+                <div key={g} style={{ flex: 1, padding: "6px 8px", borderRadius: 10, background: value ? heatBackground(g, 1) : "var(--tgui--secondary_bg_color)" }}>
+                  <div style={{ fontSize: "var(--app-text-head)", fontWeight: 700, color: value ? undefined : "var(--app-quiet-text)" }}>{value}</div>
+                  <div style={{ fontSize: 11, color: "var(--app-quiet-text)" }}>{SHIFT_COUNTS_GROUP_TITLES[g]}</div>
                 </div>
               );
             })}

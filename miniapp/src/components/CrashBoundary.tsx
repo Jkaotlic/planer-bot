@@ -48,14 +48,14 @@ export class CrashBoundary extends Component<Props, State> {
     if (this.state.message === null) return this.props.children;
 
     return (
-      <div style={{ padding: "24px 20px", maxWidth: 520, margin: "0 auto", lineHeight: 1.45 }}>
+      <div style={{ padding: "24px 20px", maxWidth: 520, margin: "0 auto", lineHeight: 1.45, color: "var(--tgui--text_color)" }}>
         <h1 style={{ fontSize: 19, margin: "0 0 12px" }}>Экран сломался</h1>
         <p style={{ margin: "0 0 12px" }}>
           Приложение открылось, но не смогло показать этот экран. Отчёт уже ушёл — напиши об этом в чат с ботом,
           чтобы его заметили.
         </p>
         <p style={{ margin: "0 0 12px" }}>Закрой мини-апп и открой заново: часто помогает.</p>
-        <p style={{ margin: "16px 0 0", fontSize: 12, color: "#888", wordBreak: "break-word" }}>
+        <p style={{ margin: "16px 0 0", fontSize: 12, color: "var(--app-quiet-text)", wordBreak: "break-word" }}>
           Что случилось: {this.state.message}
         </p>
       </div>

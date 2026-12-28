@@ -79,7 +79,7 @@ describe("AudiencePicker", () => {
   it("«Выбрать» даёт галочки, и отмеченные уходят списком id; без Telegram помечен", async () => {
     const el = await mount();
     await act(async () => byText(el, "Выбрать").click());
-    expect(el.textContent).toContain("— не привязан");
+    expect(el.textContent).toContain("не привязан");
     const boxes = [...el.querySelectorAll<HTMLInputElement>("input[type=checkbox]")];
     await act(async () => boxes[1]!.click());
     expect(last).toEqual({ kind: "picked", employeeIds: [2] });
@@ -89,16 +89,16 @@ describe("AudiencePicker", () => {
   // ставятся только тем, кто загружен, иначе в `employeeIds` уехал бы чужой id.
   it("кнопка группы включает «Выбрать» с её составом и подсвечивается; ручная галочка подсветку снимает", async () => {
     const el = await mount([{ id: 7, name: "ЧИП 5-й этаж", memberIds: [2, 3, 99] }]);
-    // Классы telegram-ui хешированы — подсветку ловим сменой className.
+    // Подсветку ловим по aria-pressed.
     expect(el.querySelector("[data-testid=group-row]")).not.toBeNull();
-    const idle = byText(el, "ЧИП 5-й этаж").className;
+    expect(byText(el, "ЧИП 5-й этаж").getAttribute("aria-pressed")).toBe("false");
     await act(async () => byText(el, "ЧИП 5-й этаж").click());
     expect(last).toEqual({ kind: "picked", employeeIds: [2, 3] });
     expect(el.textContent).toContain("Уйдёт: Марк, Лена и тебе");
-    expect(byText(el, "ЧИП 5-й этаж").className).not.toBe(idle);
+    expect(byText(el, "ЧИП 5-й этаж").getAttribute("aria-pressed")).toBe("true");
     const boxes = [...el.querySelectorAll<HTMLInputElement>("input[type=checkbox]")];
     await act(async () => boxes[0]!.click());
-    expect(byText(el, "ЧИП 5-й этаж").className).toBe(idle);
+    expect(byText(el, "ЧИП 5-й этаж").getAttribute("aria-pressed")).toBe("false");
   });
 
   it("без групп ряда нет, и сбой загрузки групп выбор не ломает", async () => {

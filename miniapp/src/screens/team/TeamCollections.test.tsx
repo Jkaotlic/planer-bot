@@ -178,7 +178,7 @@ describe("TeamCollections", () => {
     await settle();
 
     expect(mark).toHaveBeenCalledWith(1, true);
-    expect(el.textContent ?? "").toContain("Вы отметились");
+    expect(el.textContent ?? "").toContain("Ты отметился");
     expect(el.textContent ?? "").toContain("отметились 3 из 5");
   });
 
@@ -187,7 +187,7 @@ describe("TeamCollections", () => {
     vi.spyOn(apiClient, "setCollectionPaid").mockResolvedValue({ paid: false, paidCount: 2, recipientCount: 5 });
 
     const el = await mount();
-    const button = [...el.querySelectorAll("button")].find((b) => (b.textContent ?? "").includes("Вы отметились"));
+    const button = [...el.querySelectorAll("button")].find((b) => (b.textContent ?? "").includes("Ты отметился"));
     await act(async () => { button!.click(); });
     await settle();
 

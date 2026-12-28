@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { audienceLines, audiencePreview, filterPeople } from "@planer/shared";
 import { apiClient, type AudienceCandidate, type RecipientGroupView, type TeamAudience } from "../api/client";
-import { ActionButton } from "../ui";
+import { ActionButton, CheckRow } from "../ui";
 import { PersonSearch } from "./PersonSearch";
 
 type Mode = TeamAudience["kind"];
@@ -83,15 +83,15 @@ export function AudiencePicker({ value, onChange, disabled }: {
           110 > 108) — тот же изъян, что увёл подборки анонса в свой ряд
           (`AdminAnnounce.tsx:186-187`). Кнопка по содержимому не режется; выбранная — с
           `aria-pressed`: тон на тёмной теме едва заметен, и состояние дублирует рамка. */}
-      <div style={{ display: "flex", gap: 6 }}>
-        <ActionButton compact kind={value.kind === "on_shift" ? "secondary" : "quiet"} aria-pressed={value.kind === "on_shift"} disabled={disabled} onClick={() => setMode("on_shift")}>На смене</ActionButton>
-        <ActionButton compact kind={value.kind === "team" ? "secondary" : "quiet"} aria-pressed={value.kind === "team"} disabled={disabled} onClick={() => setMode("team")}>Все</ActionButton>
-        <ActionButton compact kind={value.kind === "picked" ? "secondary" : "quiet"} aria-pressed={value.kind === "picked"} disabled={disabled} onClick={() => setMode("picked")}>Выбрать</ActionButton>
+      <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+        <ActionButton compact kind="secondary" aria-pressed={value.kind === "on_shift"} disabled={disabled} onClick={() => setMode("on_shift")}>На смене</ActionButton>
+        <ActionButton compact kind="secondary" aria-pressed={value.kind === "team"} disabled={disabled} onClick={() => setMode("team")}>Все</ActionButton>
+        <ActionButton compact kind="secondary" aria-pressed={value.kind === "picked"} disabled={disabled} onClick={() => setMode("picked")}>Выбрать</ActionButton>
       </div>
       {groups.length > 0 && (
         <div data-testid="group-row" style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
           {groups.map((g) => (
-            <ActionButton key={g.id} compact kind={value.kind === "picked" && groupId === g.id ? "secondary" : "quiet"} aria-pressed={value.kind === "picked" && groupId === g.id} disabled={disabled} onClick={() => pickGroup(g)}>{g.name}</ActionButton>
+            <ActionButton key={g.id} compact kind="secondary" aria-pressed={value.kind === "picked" && groupId === g.id} disabled={disabled} onClick={() => pickGroup(g)}>{g.name}</ActionButton>
           ))}
         </div>
       )}
@@ -99,11 +99,14 @@ export function AudiencePicker({ value, onChange, disabled }: {
         <div>
           <PersonSearch value={query} onChange={setQuery} count={people.length} disabled={disabled} />
           {filterPeople(people, query).map((p) => (
-            <label key={p.id} style={{ display: "flex", alignItems: "center", gap: 8, fontSize: "var(--app-text-meta)", padding: "4px 0", cursor: "pointer" }}>
-              <input type="checkbox" checked={picked.has(p.id)} disabled={disabled} onChange={() => toggle(p.id)} />
-              <span>{p.displayName}</span>
-              {!p.reachable && <span style={{ color: "var(--tgui--hint_color)", fontSize: "var(--app-text-meta)" }}>— не привязан</span>}
-            </label>
+            <CheckRow
+              key={p.id}
+              checked={picked.has(p.id)}
+              disabled={disabled}
+              label={p.displayName}
+              hint={!p.reachable ? "не привязан" : undefined}
+              onChange={() => toggle(p.id)}
+            />
           ))}
         </div>
       )}

@@ -151,7 +151,7 @@ export function QrScreen({ initialStyle, onClose, onSaved }: {
                 padding: "6px 0",
                 border: `2px solid ${style.shape === shape ? "var(--tgui--accent_text_color)" : "transparent"}`,
                 borderRadius: 12,
-                background: "var(--tgui--secondary_bg_color)",
+                background: "var(--app-card)",
                 color: "var(--tgui--text_color)",
                 display: "flex",
                 flexDirection: "column",
@@ -200,6 +200,7 @@ export function QrScreen({ initialStyle, onClose, onSaved }: {
       <Group header="Подпись под кодом">
         <div style={{ margin: "0 calc(-1 * var(--app-gutter))" }}>
           <Input
+            aria-label="Подпись под кодом"
             placeholder="Например, «Сбор на кофемашину»"
             value={caption}
             maxLength={QR_CAPTION_MAX}
@@ -223,7 +224,7 @@ export function QrScreen({ initialStyle, onClose, onSaved }: {
           position: "sticky",
           bottom: 0,
           zIndex: 1,
-          padding: "8px 0 calc(8px + env(safe-area-inset-bottom, 0px))",
+          padding: "8px 0 calc(8px + var(--app-inset-bottom, env(safe-area-inset-bottom, 0px)))",
           background: "var(--app-canvas, var(--tgui--secondary_bg_color))",
         }}
       >

@@ -185,7 +185,18 @@ export function CalendarSection() {
             value={link}
             onFocus={(e) => e.currentTarget.select()}
             aria-label="Ссылка на календарь"
-            style={{ width: "100%", fontSize: 13, boxSizing: "border-box" }}
+            style={{
+              width: "100%",
+              minHeight: "var(--app-tap)",
+              padding: "8px 12px",
+              borderRadius: "var(--app-radius-control)",
+              border: "1px solid var(--tgui--divider, rgb(128 128 128 / 30%))",
+              background: "var(--app-card)",
+              color: "var(--tgui--text_color)",
+              font: "inherit",
+              fontSize: 16,
+              boxSizing: "border-box",
+            }}
           />
         </div>
       )}

@@ -124,7 +124,7 @@ function CollectionCard({ row, onPaidChanged }: { row: WorkerCollection; onPaidC
             href={row.collectUrl}
             target="_blank"
             rel="noreferrer"
-            style={{ flex: 1, fontSize: "var(--app-text-meta)", fontWeight: 600, color: "var(--tgui--link_color)" }}
+            style={{ flex: 1, display: "inline-flex", alignItems: "center", minHeight: "var(--app-tap)", fontSize: "var(--app-text-meta)", fontWeight: 600, color: "var(--app-action-text)" }}
           >
             Открыть сбор
           </a>
@@ -153,7 +153,7 @@ function CollectionCard({ row, onPaidChanged }: { row: WorkerCollection; onPaidC
           кнопку, и подпись не должна утверждать больше, чем он проверял. */}
       <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
         <ActionButton kind={paid ? "secondary" : "primary"} compact disabled={busy} onClick={togglePaid}>
-          {paid ? "Вы отметились ✓" : "Я перевёл"}
+          {paid ? "Ты отметился ✓" : "Я перевёл"}
         </ActionButton>
         <span style={{ color: "var(--tgui--hint_color)", fontSize: "var(--app-text-meta)" }}>
           отметились {paidCount} из {row.recipientCount}

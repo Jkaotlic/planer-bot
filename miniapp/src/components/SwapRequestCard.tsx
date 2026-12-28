@@ -59,8 +59,8 @@ function DutyPill() {
         borderRadius: 999,
         padding: "2px 8px",
         whiteSpace: "nowrap",
-        color: "var(--tgui--button_text_color)",
-        background: "var(--tgui--link_color)",
+        color: "#fff",
+        background: "var(--app-action-background)",
       }}
     >
       Дежурство
@@ -79,6 +79,7 @@ function MessageBubble({ message }: { message: string }) {
         color: "var(--tgui--text_color)",
         fontSize: "var(--app-text-body)",
         lineHeight: 1.4,
+        overflowWrap: "anywhere",
       }}
     >
       {message}
@@ -93,7 +94,7 @@ function MessageBubble({ message }: { message: string }) {
  */
 function ActionError({ message }: { message: string }) {
   return (
-    <div style={{ marginTop: 8, color: "var(--tgui--destructive_text_color)", fontSize: "var(--app-text-meta)", lineHeight: 1.35 }}>
+    <div role="alert" style={{ marginTop: 8, color: "var(--tgui--destructive_text_color)", fontSize: "var(--app-text-meta)", lineHeight: 1.35 }}>
       {message}
     </div>
   );

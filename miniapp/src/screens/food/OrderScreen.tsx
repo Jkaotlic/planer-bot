@@ -7,7 +7,7 @@ import {
 import { apiClient, type OrderView } from "../../api/client";
 import { ConfirmButton } from "../../components/ConfirmButton";
 import { useTelegramBack } from "../../lib/telegram-back";
-import { ActionButton, Card, Group, Hint } from "../../ui";
+import { ActionButton, Card, CheckRow, Group, Hint } from "../../ui";
 
 /**
  * Один заказ. Участнику — меню кнопками, своё блюдо, свои позиции с
@@ -113,22 +113,22 @@ export function OrderScreen({ orderId, onBack }: { orderId: number; onBack(): vo
       {/* Наверху, а не под кнопками управления: отказ тапа по блюду меню
           (например, «Приём закрыт.» — гонка с закрытием) должен быть виден
           сразу, а не после прокрутки всех карточек вниз. */}
-      {error && <div style={{ color: "var(--tgui--destructive_text_color)", fontSize: "var(--app-text-meta)" }}>{error}</div>}
-      {order.note && <div style={{ fontSize: "var(--app-text-meta)" }}>{order.note}</div>}
-      {order.payHint && <div style={{ fontSize: "var(--app-text-meta)" }}>{payHintLine(order.payHint)}</div>}
+      {error && <div role="alert" style={{ color: "var(--tgui--destructive_text_color)", fontSize: "var(--app-text-meta)" }}>{error}</div>}
+      {order.note && <div style={{ fontSize: "var(--app-text-meta)", overflowWrap: "anywhere" }}>{order.note}</div>}
+      {order.payHint && <div style={{ fontSize: "var(--app-text-meta)", overflowWrap: "anywhere" }}>{payHintLine(order.payHint)}</div>}
 
       <Group>
         <Card>
           <div style={{ fontWeight: 600 }}>Твой заказ</div>
-          {order.myItems.length === 0 && <div style={{ color: "var(--tgui--hint_color)", fontSize: "var(--app-text-meta)" }}>{myOrderEmptyText(order.declined)}</div>}
+          {order.myItems.length === 0 && <div style={{ color: "var(--app-quiet-text)", fontSize: "var(--app-text-meta)" }}>{myOrderEmptyText(order.declined)}</div>}
           {order.myItems.map((item) => (
             <div key={item.id} style={{ display: "flex", alignItems: "center", gap: 6 }}>
-              <span style={{ flex: 1 }}>{itemLines([item])[0]}</span>
+              <span style={{ flex: 1, minWidth: 0, overflowWrap: "anywhere" }}>{itemLines([item])[0]}</span>
               {order.open && (
                 <>
-                  <ActionButton compact disabled={busy || item.qty <= 1} onClick={() => run(() => apiClient.setOrderItemQty(order.id, item.id, item.qty - 1))}>−</ActionButton>
-                  <ActionButton compact disabled={busy || item.qty >= FOOD_QTY_MAX} onClick={() => run(() => apiClient.setOrderItemQty(order.id, item.id, item.qty + 1))}>+</ActionButton>
-                  <ActionButton compact kind="quiet" disabled={busy} onClick={() => run(() => apiClient.removeOrderItem(order.id, item.id))}>✕</ActionButton>
+                  <ActionButton compact aria-label={`Меньше: ${item.name}`} disabled={busy || item.qty <= 1} onClick={() => run(() => apiClient.setOrderItemQty(order.id, item.id, item.qty - 1))}>−</ActionButton>
+                  <ActionButton compact aria-label={`Больше: ${item.name}`} disabled={busy || item.qty >= FOOD_QTY_MAX} onClick={() => run(() => apiClient.setOrderItemQty(order.id, item.id, item.qty + 1))}>+</ActionButton>
+                  <ActionButton compact kind="quiet" danger aria-label={`Убрать: ${item.name}`} disabled={busy} onClick={() => run(() => apiClient.removeOrderItem(order.id, item.id))}>✕</ActionButton>
                 </>
               )}
             </div>
@@ -212,12 +212,17 @@ export function OrderScreen({ orderId, onBack }: { orderId: number; onBack(): vo
           <Card>
             <div style={{ fontWeight: 600 }}>Кто сдал · {order.payment.paidCount} из {order.payment.total}</div>
             {order.payment.rows.map((r) => (
-              <label key={r.employeeId} style={{ display: "flex", alignItems: "center", gap: 6 }}>
-                <input type="checkbox" checked={r.paid} disabled={busy}
-                  onChange={(e) => run(() => apiClient.setOrderPaymentFor(order.id, r.employeeId, e.target.checked))} />
-                <span style={{ flex: 1 }}>{r.displayName}{r.markedByAdmin ? FOOD_CASH_MARK : ""}</span>
-                <span>{formatMoney(r.amount)}</span>
-              </label>
+              <div key={r.employeeId} style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                <div style={{ flex: 1, minWidth: 0 }}>
+                  <CheckRow
+                    checked={r.paid}
+                    disabled={busy}
+                    label={`${r.displayName}${r.markedByAdmin ? FOOD_CASH_MARK : ""}`}
+                    onChange={(next) => run(() => apiClient.setOrderPaymentFor(order.id, r.employeeId, next))}
+                  />
+                </div>
+                <span style={{ flex: "none", fontWeight: 600 }}>{formatMoney(r.amount)}</span>
+              </div>
             ))}
             {order.payment.paidCount < order.payment.total && (
               <ActionButton compact disabled={busy} onClick={() => runRemind(order.id)}>⏰ Напомнить не сдавшим</ActionButton>
@@ -228,10 +233,10 @@ export function OrderScreen({ orderId, onBack }: { orderId: number; onBack(): vo
       </Group>
 
       {order.canManage && order.open && (
-        <div style={{ display: "flex", gap: 8, padding: "8px 0" }}>
+        <div style={{ display: "flex", flexWrap: "wrap", gap: 8, padding: "8px 0" }}>
           <ConfirmButton label="Закрыть приём" question={closeOrderQuestion(order)} confirmLabel="Закрыть"
             onConfirm={() => run(() => apiClient.closeOrder(order.id))} disabled={busy} />
-          <ConfirmButton label="Отменить заказ" question={cancelOrderQuestion(order)} confirmLabel="Отменить"
+          <ConfirmButton danger label="Отменить заказ" question={cancelOrderQuestion(order)} confirmLabel="Отменить"
             onConfirm={() => run(() => apiClient.cancelOrder(order.id))} disabled={busy} />
         </div>
       )}

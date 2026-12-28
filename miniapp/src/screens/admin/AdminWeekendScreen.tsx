@@ -264,7 +264,7 @@ function SlotCard({
         <div style={{ display: "flex", flexDirection: "column", gap: 6, marginTop: 8 }}>
           <span style={{ fontSize: "var(--app-text-meta)", color: "var(--tgui--hint_color)" }}>Назначены · {assignees.length}</span>
           {assignees.map((a) => (
-            <div key={a.assignmentId} style={{ display: "flex", alignItems: "center", gap: 8 }}>
+            <div key={a.assignmentId} style={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: 8 }}>
               <span style={{ fontSize: "var(--app-text-body)", fontWeight: 600, flex: 1, minWidth: 0 }}>{a.name}</span>
               <span style={{ fontSize: "var(--app-text-meta)", color: "var(--tgui--hint_color)", whiteSpace: "nowrap" }}>
                 {a.status === "confirmed" ? "подтвердил" : "ждём ответа"}
@@ -404,11 +404,11 @@ function PostSlotForm({ onCancel, onCreated }: { onCancel: () => void; onCreated
 
   async function submit() {
     if (!date) {
-      setLocalError("Укажите дату");
+      setLocalError("Укажи дату");
       return;
     }
     if (!start || !end) {
-      setLocalError("Укажите время начала и конца");
+      setLocalError("Укажи время начала и конца");
       return;
     }
     setSaving(true);
@@ -426,11 +426,11 @@ function PostSlotForm({ onCancel, onCreated }: { onCancel: () => void; onCreated
   return (
     <Card>
       <Input header="Дата" type="date" value={date} onChange={(e) => setDate(e.target.value)} />
-      <div style={{ display: "flex", gap: 8 }}>
-        <div style={{ flex: 1 }}>
+      <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+        <div style={{ flex: "1 1 120px", minWidth: 0 }}>
           <Input header="Начало" type="time" value={start} onChange={(e) => setStart(e.target.value)} />
         </div>
-        <div style={{ flex: 1 }}>
+        <div style={{ flex: "1 1 120px", minWidth: 0 }}>
           <Input header="Конец" type="time" value={end} onChange={(e) => setEnd(e.target.value)} />
         </div>
       </div>

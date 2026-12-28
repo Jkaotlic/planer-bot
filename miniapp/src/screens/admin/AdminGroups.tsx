@@ -105,7 +105,7 @@ export function AdminGroups() {
 
   if (!groups) {
     return (
-      <Group header="Группы">
+      <Group>
         <div style={{ display: "flex", justifyContent: "center", padding: 24 }}>
           <Spinner size="m" />
         </div>
@@ -115,9 +115,9 @@ export function AdminGroups() {
 
   if (loadFailed) {
     return (
-      <Group header="Группы">
+      <Group>
         <Card>
-          <div style={{ color: "var(--tgui--destructive_text_color)", fontSize: "var(--app-text-body)" }}>{error}</div>
+          <div role="alert" style={{ color: "var(--tgui--destructive_text_color)", fontSize: "var(--app-text-body)" }}>{error}</div>
         </Card>
         <ActionButton stretched onClick={() => { setError(null); void reload(); }}>
           Повторить
@@ -130,7 +130,6 @@ export function AdminGroups() {
 
   return (
     <Group
-      header="Группы"
       footer="Список людей, который выбирается одной кнопкой в рассылках. Уволенные из группы выпадают сами и возвращаются, если их восстановить."
     >
       {error && !editing && (

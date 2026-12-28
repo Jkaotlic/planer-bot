@@ -112,7 +112,7 @@ export function ProposeSwapScreen({
   // rather than guess at a first name. See `addressOf` in @planer/shared.
   const confirmLabel = selected
     ? `Предложить обмен ${selected.employeeName ?? "коллеге"}`
-    : "Выберите смену коллеги";
+    : "Выбери смену коллеги";
 
   async function handleConfirm() {
     if (!selected || submitting) return;
@@ -144,6 +144,7 @@ export function ProposeSwapScreen({
       <Group header="Отдаёшь свою смену">
         <Card flush>
           <Cell
+            readOnly
             before={<DayBadge date={fromShift.date} endDate={fromShift.endDate} />}
             // Тем же чипом, что рисует строку в «Моих сменах»: одна запись — одна
             // подпись и один цвет на всех экранах. Текстовая подпись здесь брала
@@ -164,6 +165,7 @@ export function ProposeSwapScreen({
             <div style={{ padding: "2px 12px 8px" }}>
               <Input
                 type="search"
+                aria-label="Поиск по имени"
                 placeholder="Поиск по имени"
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
@@ -247,7 +249,7 @@ export function ProposeSwapScreen({
 
       <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
         {error && (
-          <div style={{ color: "var(--tgui--destructive_text_color)", fontSize: "var(--app-text-meta)" }}>
+          <div role="alert" style={{ color: "var(--tgui--destructive_text_color)", fontSize: "var(--app-text-meta)" }}>
             {error}
           </div>
         )}
@@ -269,7 +271,7 @@ function emptyText(sameKindCount: number): string {
 /** A centered "⇄" divider between the "give" and "take" halves of the propose flow. */
 function SwapDivider() {
   return (
-    <div style={{ display: "flex", justifyContent: "center", margin: "2px 0 14px" }}>
+    <div style={{ display: "flex", justifyContent: "center" }}>
       <div
         style={{
           width: 34,
@@ -278,8 +280,8 @@ function SwapDivider() {
           display: "flex",
           alignItems: "center",
           justifyContent: "center",
-          background: "var(--tgui--secondary_bg_color)",
-          color: "var(--tgui--hint_color)",
+          background: "var(--app-card)",
+          color: "var(--app-quiet-text)",
         }}
       >
         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" aria-hidden="true">

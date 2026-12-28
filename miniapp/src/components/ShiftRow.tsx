@@ -72,6 +72,7 @@ export function ShiftRow({ shift, templates, onSwap, isToday, swapBlockedReason,
         gap: 12,
         padding: "12px 14px",
         minHeight: 64,
+        overflow: "hidden",
         cursor: openable ? "pointer" : undefined,
         ...(isToday
           ? {
@@ -164,15 +165,11 @@ function SwapChip({ onClick, blockedReason }: SwapChipProps) {
         onClick();
       }}
       className="ui-btn ui-btn--secondary ui-btn--compact"
-      style={blocked ? { color: "var(--tgui--hint_color)" } : undefined}
+      style={blocked ? { color: "var(--app-quiet-text)", background: "rgb(128 128 128 / 16%)", opacity: 0.9 } : undefined}
     >
       Обменять
     </button>
   );
-  // No wrapper when there's nothing to caption: keeps the button the row's
-  // only "Обменять"-labelled element, so anything hunting for it by its exact
-  // text (as well as by tag) lands on the real control, not an ancestor `<div>`
-  // that happens to repeat the same text.
   if (!blocked) return button;
   return (
     <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-end", gap: 3 }}>

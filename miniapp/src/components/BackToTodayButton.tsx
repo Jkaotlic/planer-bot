@@ -41,8 +41,8 @@ export function BackToTodayButton({
         whiteSpace: "nowrap",
         cursor: disabled ? "default" : "pointer",
         opacity: disabled ? 0.5 : 1,
-        color: "var(--tgui--button_text_color)",
-        background: "var(--tgui--button_color)",
+        color: "#fff",
+        background: "var(--app-action-background)",
       }}
     >
       ↩ {label}

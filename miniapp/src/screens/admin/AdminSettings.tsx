@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { formatAuditMoment, validateReminderHour } from "@planer/shared";
 import { Cell, Spinner, Switch } from "@telegram-apps/telegram-ui";
 import { apiClient, type AdminSettings as AdminSettingsData, type NoticePref, type SwapLockResult } from "../../api/client";
-import { ActionButton, Card, Group, Hint } from "../../ui";
+import { ActionButton, Card, Group, Hint, StatusPill } from "../../ui";
 import { withNotifyNotice } from "../../lib/shift";
 
 /**
@@ -240,6 +240,7 @@ export function AdminSettings({ today }: { today?: string } = {}) {
           {/* Не `label`: сохраняет мгновенно, и случайный тап по названию при
               прокрутке не должен менять настройку — переключает только сам тумблер. */}
           <Cell
+            multiline
             after={
               <Switch
                 checked={settings.holidaysAuto}
@@ -316,56 +317,48 @@ export function AdminSettings({ today }: { today?: string } = {}) {
       : null;
 
     return (
-      <>
-        {/* Тумблер только показывает состояние — он выключен, потому что менять
-            его можно исключительно через кнопки ниже (с подтверждением). */}
-        <Card flush>
-          <Cell
-            after={<Switch checked={locked} disabled readOnly aria-label="Обмены смен" />}
-            description={whoLabel}
-          >
-            Обмены смен — {locked ? "Закрыты" : "Открыты"}
-          </Cell>
-        </Card>
+      <Card>
+        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }}>
+          <span style={{ fontWeight: 600, fontSize: "var(--app-text-body)" }}>Обмены смен</span>
+          <StatusPill tone={locked ? "bad" : "ok"}>{locked ? "Закрыты" : "Открыты"}</StatusPill>
+        </div>
+        <div style={{ color: "var(--app-quiet-text)", fontSize: "var(--app-text-meta)", lineHeight: 1.4 }}>{whoLabel}</div>
+        <Hint>Закрытые обмены отменяют все неотвеченные заявки и пишут об этом всей команде.</Hint>
 
-        <Card>
-          <Hint>Закрытые обмены отменяют все неотвеченные заявки и пишут об этом всей команде.</Hint>
+        {error && <div role="alert" style={{ color: "var(--tgui--destructive_text_color)", fontSize: "var(--app-text-meta)" }}>{error}</div>}
 
-          {error && <div style={{ color: "var(--tgui--destructive_text_color)", fontSize: "var(--app-text-meta)" }}>{error}</div>}
+        {resultLine && <div style={{ fontSize: "var(--app-text-meta)" }}>{resultLine}</div>}
 
-          {resultLine && <div style={{ fontSize: "var(--app-text-meta)" }}>{resultLine}</div>}
-
-          {confirming ? (
-            <>
-              <div style={{ fontSize: "var(--app-text-meta)", lineHeight: 1.45 }}>
-                {locked
-                  ? "Открыть обмены обратно?"
-                  : "Закрыть обмены? Незакрытые заявки отменятся, и об этом напишут всей команде."}
-              </div>
-              {/* `primary` — только второй шаг: он и есть действие. Первый («Закрыть
-                  обмены») обычный, чтобы случайный тап не выглядел «главным». */}
-              <ActionButton kind="primary" stretched disabled={saving} onClick={() => void handleConfirm()}>
-                {saving ? "Отправляю…" : confirmLabel}
-              </ActionButton>
-              <ActionButton stretched disabled={saving} onClick={() => setConfirming(false)}>
-                Отмена
-              </ActionButton>
-            </>
-          ) : (
-            <ActionButton
-              stretched
-              disabled={saving}
-              onClick={() => {
-                setResult(null);
-                setError(null);
-                setConfirming(true);
-              }}
-            >
-              {actionLabel}
+        {confirming ? (
+          <>
+            <div style={{ fontSize: "var(--app-text-meta)", lineHeight: 1.45 }}>
+              {locked
+                ? "Открыть обмены обратно?"
+                : "Закрыть обмены? Незакрытые заявки отменятся, и об этом напишут всей команде."}
+            </div>
+            {/* `primary` — только второй шаг: он и есть действие. Первый («Закрыть
+                обмены») обычный, чтобы случайный тап не выглядел «главным». */}
+            <ActionButton kind="primary" stretched disabled={saving} onClick={() => void handleConfirm()}>
+              {saving ? "Отправляю…" : confirmLabel}
             </ActionButton>
-          )}
-        </Card>
-      </>
+            <ActionButton stretched disabled={saving} onClick={() => setConfirming(false)}>
+              Отмена
+            </ActionButton>
+          </>
+        ) : (
+          <ActionButton
+            stretched
+            disabled={saving}
+            onClick={() => {
+              setResult(null);
+              setError(null);
+              setConfirming(true);
+            }}
+          >
+            {actionLabel}
+          </ActionButton>
+        )}
+      </Card>
     );
   }
 

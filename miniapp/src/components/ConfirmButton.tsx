@@ -18,6 +18,7 @@ export function ConfirmButton({
   disabled,
   loading,
   compact = true,
+  danger = false,
   mode: _mode,
 }: {
   label: string;
@@ -29,13 +30,15 @@ export function ConfirmButton({
   loading?: boolean;
   /** Низкая кнопка (36px) для строк; на карточке рядом с обычной кнопкой — `false`, иначе высоты разные. */
   compact?: boolean;
-  /** Оставлен ради вызовов из вкладки «Админ»; на вид больше не влияет — необратимое действие всегда обычная кнопка с переспросом. */
+  /** Визуально выделяет необратимое опасное действие. */
+  danger?: boolean;
+  /** Оставлен ради вызовов из вкладки «Админ»; на вид больше не влияет. */
   mode?: "gray" | "bezeled" | "plain" | "outline";
 }) {
   const [armed, setArmed] = useState(false);
   if (!armed) {
     return (
-      <ActionButton compact={compact} loading={loading} disabled={disabled} onClick={() => setArmed(true)}>
+      <ActionButton compact={compact} danger={danger} loading={loading} disabled={disabled} onClick={() => setArmed(true)}>
         {label}
       </ActionButton>
     );
@@ -47,6 +50,7 @@ export function ConfirmButton({
           отказ не должен красться в его цвет и делать две «главные» кнопки. */}
       <ActionButton
         compact={compact}
+        danger={danger}
         disabled={disabled}
         onClick={() => {
           setArmed(false);

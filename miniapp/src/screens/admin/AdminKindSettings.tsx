@@ -467,7 +467,7 @@ function CoverageRow({
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
       <span style={{ fontSize: "var(--app-text-meta)", color: "var(--tgui--hint_color)" }}>Норма дня — сколько людей нужно</span>
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(7, 1fr)", gap: 4 }}>
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(44px, 1fr))", gap: 6 }}>
         {WEEKDAYS.map((day, index) => (
           <label key={day} style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 3 }}>
             <span style={{ fontSize: "var(--app-text-meta)", color: "var(--tgui--hint_color)" }}>{day}</span>
