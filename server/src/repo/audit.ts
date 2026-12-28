@@ -132,9 +132,12 @@ export function queryAudit(db: Db, query: AuditQuery): AuditPage {
     .all();
 
   const total = db.select({ n: count() }).from(auditLog).where(where).get()?.n ?? 0;
+  // Правило сюрприза действует и на выпадающие списки фильтров: иначе по
+  // списку типов/авторов можно было бы догадаться о скрытом сборе на свой ДР.
   const availableTypes = db
     .selectDistinct({ type: auditLog.type })
     .from(auditLog)
+    .where(surprise ?? undefined)
     .all()
     .map((row) => row.type)
     .sort();
@@ -145,6 +148,7 @@ export function queryAudit(db: Db, query: AuditQuery): AuditPage {
     .selectDistinct({ id: employees.id, displayName: employees.displayName })
     .from(auditLog)
     .innerJoin(employees, eq(auditLog.actorEmployeeId, employees.id))
+    .where(surprise ?? undefined)
     .all()
     .sort((a, b) => a.displayName.localeCompare(b.displayName, "ru"));
 

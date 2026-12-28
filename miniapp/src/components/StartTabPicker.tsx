@@ -11,6 +11,7 @@ const TAB_LABELS: Record<StartTab, string> = {
   swaps: "Обмены",
   weekend: "Выходные",
   collections: "Сборы",
+  announce: "Анонс",
   admin: "Админ",
 };
 

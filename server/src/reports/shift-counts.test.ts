@@ -1,5 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { makeTestDb } from "../db/testdb";
+import { eq } from "drizzle-orm";
+import { shiftTemplates } from "../db/schema";
 import { createEmployee, archiveEmployee } from "../repo/employees";
 import { listActiveTemplates } from "../repo/templates";
 import { createShift } from "../repo/shifts";
@@ -144,6 +146,39 @@ describe("buildShiftCountsReport", () => {
     ["Первый", "Второй", "Третий"].forEach((displayName) => createEmployee(db, { displayName }));
     const report = buildShiftCountsReport(db, JUNE.from, JUNE.to);
     expect(report.rows.map((r) => r.displayName)).toEqual(["Первый", "Второй", "Третий"]);
+  });
+
+  it("expands multi-day shifts overlapping the period and skips days waiting for cover", () => {
+    const db = makeTestDb();
+    const day = presetId(db, "День");
+    const a = createEmployee(db, { displayName: "Аня" }).id;
+
+    // Начинается 30 мая и длится по 2 июня — в июне должны попасть 2 дня (1 и 2 июня).
+    createShift(db, {
+      employeeId: a, date: "2026-05-30", endDate: "2026-06-02", category: "shift",
+      templateId: day, start: "09:00", end: "18:00", title: "День",
+    });
+    // 2 июня человек заболел, значит этот день ждёт замены и не должен считаться отработанным.
+    createShift(db, {
+      employeeId: a, date: "2026-06-02", endDate: null, category: "sick_leave",
+      templateId: null, start: null, end: null, title: null,
+    });
+
+    const report = buildShiftCountsReport(db, JUNE.from, JUNE.to);
+    expect(report.rows[0]!.byKind).toEqual({ "День": 1 });
+    expect(report.rows[0]!.byGroup.shift).toBe(1);
+  });
+
+  it("keeps archived template names and groups in historical reports", () => {
+    const db = makeTestDb();
+    const duty = presetId(db, "Дежурство · Телефон");
+    const a = createEmployee(db, { displayName: "Марк" }).id;
+    worked(db, a, duty, "Дежурство · Телефон", "2026-06-05", "duty");
+    db.update(shiftTemplates).set({ isActive: false }).where(eq(shiftTemplates.id, duty)).run();
+
+    const report = buildShiftCountsReport(db, JUNE.from, JUNE.to);
+    expect(report.rows[0]!.byKind).toEqual({ "Дежурство · Телефон": 1 });
+    expect(report.rows[0]!.byGroup.duty).toBe(1);
   });
 });
 

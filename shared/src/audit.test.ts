@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { AUDIT_TYPES, HONOUREE_AUDIT_TYPES, auditMonthRange, describeAuditEvent, formatAuditMoment } from "./audit";
+import { AUDIT_TYPES, HONOUREE_AUDIT_TYPES, auditMonthRange, auditTypeFilterLabel, describeAuditEvent, formatAuditMoment } from "./audit";
 
 describe("describeAuditEvent — записи", () => {
   it("рассказывает, кому и на какой день поставили смену", () => {
@@ -481,6 +481,17 @@ describe("formatAuditMoment", () => {
 
   it("возвращает вход как есть, если это не дата", () => {
     expect(formatAuditMoment("не дата")).toBe("не дата");
+  });
+
+  it("учитывает переданный часовой пояс команды", () => {
+    // 23:30 UTC 5 августа — это уже 02:30 6 августа по Москве.
+    expect(formatAuditMoment("2026-08-05T23:30:00.000Z", "Europe/Moscow")).toMatch(/6 августа/);
+  });
+
+  it("auditTypeFilterLabel отдаёт нейтральные подписи для переключаемых событий", () => {
+    expect(auditTypeFilterLabel("employee_unlinked")).toBe("Отвязка Telegram");
+    expect(auditTypeFilterLabel("swaps_lock_changed")).toBe("Блокировка обменов");
+    expect(auditTypeFilterLabel("entry_created")).toBe(describeAuditEvent({ type: "entry_created", payload: {} }).title);
   });
 });
 

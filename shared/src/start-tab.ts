@@ -16,7 +16,7 @@
  * а вкладка по умолчанию показывает день, и «запинить» неделю до этого было
  * нечем. Разбирается на вкладку и вид `startTabScreen`/`startTabTeamWeek`.
  */
-export const START_TABS = ["mine", "team", "team_week", "swaps", "weekend", "collections", "admin"] as const;
+export const START_TABS = ["mine", "team", "team_week", "swaps", "weekend", "collections", "announce", "admin"] as const;
 
 export type StartTab = (typeof START_TABS)[number];
 
@@ -40,11 +40,13 @@ export function isStartTab(value: unknown): value is StartTab {
 export interface StartTabViewer {
   isAdmin: boolean;
   isObserver: boolean;
+  canAnnounce?: boolean;
 }
 
 /** Видна ли эта вкладка такому человеку. Зеркало условий в `TabBar`. */
 export function startTabVisible(tab: StartTab, viewer: StartTabViewer): boolean {
   if (tab === "admin") return viewer.isAdmin;
+  if (tab === "announce") return !viewer.isAdmin && Boolean(viewer.canAnnounce ?? viewer.isObserver);
   // «Команда — неделя» — та же вкладка «Команда», значит и правило то же.
   if (tab === "team_week") return startTabVisible("team", viewer);
   // Наблюдатель вне обменов и передачи смен: там нет ни одной кнопки, которая

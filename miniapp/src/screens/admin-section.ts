@@ -13,6 +13,7 @@ export type AdminSection =
   | "sick-approvals"
   | "schedule"
   | "weekend"
+  | "kinds"
   | "employees"
   | "checklists"
   | "announce"
@@ -32,6 +33,7 @@ export const ADMIN_MENU: readonly { header: string; items: readonly { key: Admin
     { key: "sick-approvals", icon: "🤒", title: "На подтверждение", hint: "Больничные, которые ждут ОК" },
     { key: "schedule", icon: "📅", title: "Расписание", hint: "Кто когда работает, правка смен" },
     { key: "weekend", icon: "🙋", title: "Выходные", hint: "Открыть смену на выходной и назначить" },
+    { key: "kinds", icon: "🗂", title: "Виды смен", hint: "Нормы, напоминания и кто что может" },
   ] },
   { header: "Люди", items: [
     { key: "employees", icon: "👥", title: "Работники", hint: "Состав, роли, дни рождения" },

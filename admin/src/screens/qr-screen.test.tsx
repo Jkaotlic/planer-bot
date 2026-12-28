@@ -51,7 +51,7 @@ describe("консоль: экран «QR-код»", () => {
     await type(caption, "Сбор на кофе © №1");
     expect(el.textContent).not.toContain("Эмодзи и иероглифы");
     await type(caption, "Сбор 😀");
-    expect(el.textContent).toContain("Эмодзи и иероглифы в подпись не попадут — их не нарисует картинка для бота");
+    expect(el.textContent).toContain("Эмодзи и иероглифы в подпись не попадут — их не нарисует картинка");
     expect(decodeURIComponent(el.querySelector<HTMLImageElement>(".qr-preview img")!.src)).toContain(">Сбор</text>");
     expect(decodeURIComponent(el.querySelector<HTMLImageElement>(".qr-preview img")!.src)).not.toContain("😀");
     await type(caption, "咖啡");

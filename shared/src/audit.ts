@@ -94,13 +94,47 @@ export interface AuditView {
 type Describer = (payload: Record<string, unknown>) => Omit<AuditView, "icon"> & { icon?: string };
 
 const monthDay = new Intl.DateTimeFormat("ru-RU", { day: "numeric", month: "long" });
-const moment = new Intl.DateTimeFormat("ru-RU", { day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" });
+const momentFormatters = new Map<string, Intl.DateTimeFormat>();
+function momentFormatter(timeZone?: string): Intl.DateTimeFormat {
+  const key = timeZone ?? "";
+  let fmt = momentFormatters.get(key);
+  if (!fmt) {
+    fmt = new Intl.DateTimeFormat("ru-RU", {
+      day: "numeric",
+      month: "long",
+      hour: "2-digit",
+      minute: "2-digit",
+      ...(timeZone ? { timeZone } : {}),
+    });
+    momentFormatters.set(key, fmt);
+  }
+  return fmt;
+}
 
 /** «5 августа, 14:32» — журнал читают по «когда», поэтому дата ведёт. */
-export function formatAuditMoment(iso: string): string {
+export function formatAuditMoment(iso: string, timeZone?: string): string {
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return iso;
-  return moment.format(date);
+  return momentFormatter(timeZone).format(date);
+}
+
+/** Нейтральные подписи типов событий для выпадающего фильтра в журнале. */
+export function auditTypeFilterLabel(type: string): string {
+  const overrides: Record<string, string> = {
+    notice_prefs_changed: "Настройки уведомлений админа",
+    employee_invite_issued: "Ссылка-приглашение",
+    employee_admin_changed: "Права администратора",
+    employee_observer_changed: "Роль «Наблюдатель»",
+    employee_restrictions_changed: "Ограничения работника",
+    employee_unlinked: "Отвязка Telegram",
+    swaps_lock_changed: "Блокировка обменов",
+    holidays_auto_changed: "Автообновление праздников",
+    checklist_doc_changed: "Файл инструкции чек-листа",
+    checklist_changed: "Изменение чек-листа",
+    recipient_group_changed: "Группа адресатов",
+    food_place_changed: "Место и меню",
+  };
+  return overrides[type] ?? describeAuditEvent({ type, payload: {} }).title;
 }
 
 /** Месяц вокруг `today` — период, на котором открывается отчёт «кто сколько». */

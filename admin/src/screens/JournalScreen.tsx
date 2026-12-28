@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import {
   describeAuditEvent,
+  auditTypeFilterLabel,
   formatAuditMoment,
   auditMonthRange,
   countsPeriodPresets,
@@ -17,12 +18,12 @@ import { apiClient, type JournalPage, type ShiftCountsReport } from "../api/clie
 import { DownloadIcon } from "../components/DownloadIcon";
 import { Segmented } from "../components/Segmented";
 import { initialsOf, personPalette } from "../lib/people";
-import { useTeamToday } from "../lib/team-today";
+import { useTeamToday, useTeamTz } from "../lib/team-today";
 import { routeAuthError, useAuthRequired } from "../auth-required";
 
 /** Одна строка ленты «кто что менял»: значок, фраза, кто и когда, подробности.
  *  Текст целиком приходит из `describeAuditEvent` — тот же, что видит мини-апп. */
-export function JournalEventRow({ event }: { event: JournalPage["events"][number] }) {
+export function JournalEventRow({ event, teamTz }: { event: JournalPage["events"][number]; teamTz?: string }) {
   const view = describeAuditEvent(event);
   return (
     <div className="journal-row">
@@ -31,7 +32,7 @@ export function JournalEventRow({ event }: { event: JournalPage["events"][number
         <div className="journal-head">
           <span className="journal-type">{view.title}</span>
           <span className="journal-meta">
-            {event.actorName ?? "система"} · {formatAuditMoment(event.createdAt)}
+            {event.actorName ?? "система"} · {formatAuditMoment(event.createdAt, teamTz)}
           </span>
         </div>
         {view.lines.map((line, i) => (
@@ -279,9 +280,12 @@ const PAGE = 50;
 
 function History() {
   const onAuthRequired = useAuthRequired();
+  const teamTz = useTeamTz();
   const [page, setPage] = useState<JournalPage | null>(null);
   const [types, setTypes] = useState<string[]>([]);
   const [actor, setActor] = useState("");
+  const [from, setFrom] = useState("");
+  const [to, setTo] = useState("");
   const [offset, setOffset] = useState(0);
   const [error, setError] = useState<string | null>(null);
   /** Bumped by «Повторить». Без него перечитать журнал нечем: эффект зависит от
@@ -291,7 +295,14 @@ function History() {
   useEffect(() => {
     let cancelled = false;
     apiClient
-      .getJournal({ types, actor: actor ? Number(actor) : undefined, limit: PAGE, offset })
+      .getJournal({
+        types,
+        actor: actor ? Number(actor) : undefined,
+        from: from || undefined,
+        to: to || undefined,
+        limit: PAGE,
+        offset,
+      })
       .then((next) => {
         if (cancelled) return;
         setPage(next);
@@ -305,7 +316,7 @@ function History() {
     return () => {
       cancelled = true;
     };
-  }, [types, actor, offset, attempt]);
+  }, [types, actor, from, to, offset, attempt]);
 
   if (error) {
     return (
@@ -334,7 +345,7 @@ function History() {
           <option value="">Все события</option>
           {page.availableTypes.map((type) => (
             <option value={type} key={type}>
-              {describeAuditEvent({ type, payload: {} }).title}
+              {auditTypeFilterLabel(type)}
             </option>
           ))}
         </select>
@@ -356,6 +367,30 @@ function History() {
             </option>
           ))}
         </select>
+        <label>
+          С{" "}
+          <input
+            type="date"
+            aria-label="С даты"
+            value={from}
+            onChange={(e) => {
+              setOffset(0);
+              setFrom(e.target.value);
+            }}
+          />
+        </label>
+        <label>
+          По{" "}
+          <input
+            type="date"
+            aria-label="По дату"
+            value={to}
+            onChange={(e) => {
+              setOffset(0);
+              setTo(e.target.value);
+            }}
+          />
+        </label>
         <span className="journal-count">
           {page.total === 0 ? "пусто" : `${page.offset + 1}–${shown} из ${page.total}`}
         </span>
@@ -366,7 +401,7 @@ function History() {
       ) : (
         <div className="employees-list">
           {page.events.map((event) => (
-            <JournalEventRow event={event} key={event.id} />
+            <JournalEventRow event={event} teamTz={teamTz} key={event.id} />
           ))}
         </div>
       )}

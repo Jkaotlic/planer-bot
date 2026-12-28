@@ -1,6 +1,10 @@
 import { useEffect, useState } from "react";
+import { SegmentedControl, Spinner } from "@telegram-apps/telegram-ui";
+import { apiClient, type Employee } from "../api/client";
 import { AdminScheduleScreen } from "./admin/AdminScheduleScreen";
 import { AdminWeekendScreen } from "./admin/AdminWeekendScreen";
+import { AdminKindSettings } from "./admin/AdminKindSettings";
+import { AdminShiftKinds } from "./admin/AdminShiftKinds";
 import { AdminEmployeesScreen } from "./admin/AdminEmployeesScreen";
 import { AdminAnnounce } from "./admin/AdminAnnounce";
 import { AdminBugs } from "./admin/AdminBugs";
@@ -10,8 +14,65 @@ import { AdminGroups } from "./admin/AdminGroups";
 import { AdminChecklists } from "./admin/AdminChecklists";
 import { AdminMenu } from "./admin/AdminMenu";
 import { AdminSickApprovals } from "./admin/AdminSickApprovals";
-import { Hint, Screen } from "../ui";
+import { ActionButton, Card, Hint, Screen, TapHeight } from "../ui";
 import { adminSectionTitle, type AdminView } from "./admin-section";
+
+/** Отдельный раздел «Виды смен» в меню админа: нормы/напоминания и допуски людей
+ *  в одном месте, чтобы до них не приходилось заходить внутрь дня в расписании. */
+function AdminKindsSection({ onClose }: { onClose: () => void }) {
+  const [tab, setTab] = useState<"norms" | "people">("norms");
+  const [employees, setEmployees] = useState<Employee[] | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [attempt, setAttempt] = useState(0);
+
+  useEffect(() => {
+    if (tab !== "people" || employees !== null) return;
+    let cancelled = false;
+    setLoadError(null);
+    apiClient
+      .getAdminEmployees()
+      .then((list) => {
+        if (!cancelled) setEmployees(list);
+      })
+      .catch((err: unknown) => {
+        if (!cancelled) setLoadError(err instanceof Error ? err.message : "Не удалось загрузить работников");
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [tab, employees, attempt]);
+
+  return (
+    <>
+      <TapHeight>
+        <SegmentedControl>
+          <SegmentedControl.Item selected={tab === "norms"} onClick={() => setTab("norms")}>
+            Нормы и напоминания
+          </SegmentedControl.Item>
+          <SegmentedControl.Item selected={tab === "people"} onClick={() => setTab("people")}>
+            Кто что может
+          </SegmentedControl.Item>
+        </SegmentedControl>
+      </TapHeight>
+      {tab === "norms" ? (
+        <AdminKindSettings onClose={onClose} />
+      ) : loadError ? (
+        <Card>
+          <div style={{ color: "var(--tgui--destructive_text_color)", fontSize: "var(--app-text-meta)" }}>{loadError}</div>
+          <ActionButton stretched onClick={() => setAttempt((n) => n + 1)}>
+            Повторить
+          </ActionButton>
+        </Card>
+      ) : employees === null ? (
+        <div style={{ display: "flex", justifyContent: "center", padding: 24 }}>
+          <Spinner size="m" />
+        </div>
+      ) : (
+        <AdminShiftKinds employees={employees} onClose={onClose} />
+      )}
+    </>
+  );
+}
 
 /**
  * Вкладка «Админ»: меню разделов и сами разделы. Каждый раздел сам грузит свои
@@ -88,12 +149,13 @@ export function AdminScreen({
       {view === "sick-approvals" && <AdminSickApprovals onChanged={onSickApprovalsChanged} />}
       {view === "schedule" && <AdminScheduleScreen initialDate={initialDate} today={today} onScheduleChanged={onScheduleChanged} nearestShortfall={nearestShortfall} onFormOpenChange={setFormOpen} />}
       {view === "weekend" && <AdminWeekendScreen today={today} />}
+      {view === "kinds" && <AdminKindsSection onClose={() => onViewChange("menu")} />}
       {view === "employees" && <AdminEmployeesScreen teamTz={teamTz} />}
       {view === "checklists" && <AdminChecklists />}
       {view === "announce" && <AdminAnnounce />}
       {view === "groups" && <AdminGroups />}
       {view === "bugs" && <AdminBugs />}
-      {view === "journal" && <AdminJournal today={today} />}
+      {view === "journal" && <AdminJournal today={today} teamTz={teamTz} />}
       {view === "settings" && <AdminSettings today={today} />}
     </Screen>
   );

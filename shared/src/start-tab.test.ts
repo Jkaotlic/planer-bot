@@ -13,7 +13,7 @@ describe("isStartTab", () => {
   });
 
   it("перечисляет ровно те вкладки, что есть в меню", () => {
-    expect([...START_TABS]).toEqual(["mine", "team", "team_week", "swaps", "weekend", "collections", "admin"]);
+    expect([...START_TABS]).toEqual(["mine", "team", "team_week", "swaps", "weekend", "collections", "announce", "admin"]);
   });
 });
 
@@ -73,6 +73,14 @@ describe("startTabFor", () => {
   it("наблюдателю оставляет то, что ему видно", () => {
     expect(startTabFor({ saved: "collections", deeplink: null, viewer: observer })).toBe("collections");
     expect(startTabFor({ saved: "team", deeplink: null, viewer: observer })).toBe("team");
+    expect(startTabFor({ saved: "announce", deeplink: null, viewer: observer })).toBe("announce");
+  });
+
+  it("вкладка «Анонс» доступна только не-админу с правом анонсов", () => {
+    expect(startTabFor({ saved: "announce", deeplink: null, viewer: worker })).toBe("mine");
+    expect(startTabFor({ saved: "announce", deeplink: null, viewer: admin })).toBe("mine");
+    expect(startTabFor({ saved: "announce", deeplink: null, viewer: { ...worker, canAnnounce: true } })).toBe("announce");
+    expect(startTabFor({ saved: "announce", deeplink: null, viewer: { ...observer, canAnnounce: false } })).toBe("mine");
   });
 
   it("недоступная вкладка из ссылки тоже откатывается", () => {

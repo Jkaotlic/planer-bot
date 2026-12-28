@@ -966,7 +966,7 @@ export interface ApiClient {
   getPayroll(from: string, to: string): Promise<PayrollRow[]>;
   getPayrollCsv(from: string, to: string): Promise<string>;
   getShiftCounts(from: string, to: string): Promise<ShiftCountsReport>;
-  getJournal(params: { types?: string[]; actor?: number; limit?: number; offset?: number }): Promise<JournalPage>;
+  getJournal(params: { types?: string[]; actor?: number; from?: string; to?: string; limit?: number; offset?: number }): Promise<JournalPage>;
   getBirthdays(): Promise<UpcomingBirthday[]>;
   getBirthdayPreview(employeeId: number): Promise<CollectionPreview>;
   /** Сохраняет раунд ДР; на первом сохранении он и заводится. */
@@ -1658,6 +1658,8 @@ export const realClient: ApiClient = {
     const q = new URLSearchParams();
     if (params.types?.length) q.set("types", params.types.join(","));
     if (params.actor != null) q.set("actor", String(params.actor));
+    if (params.from) q.set("from", params.from);
+    if (params.to) q.set("to", params.to);
     q.set("limit", String(params.limit ?? 30));
     q.set("offset", String(params.offset ?? 0));
     return authorizedGet<JournalPage>(`/api/admin/journal?${q.toString()}`);

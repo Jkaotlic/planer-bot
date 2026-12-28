@@ -147,7 +147,7 @@ export function QrScreen() {
               Подпись под кодом — по желанию, до {QR_CAPTION_MAX} знаков · {caption.length}/{QR_CAPTION_MAX}
             </span>
             <input type="text" maxLength={QR_CAPTION_MAX} placeholder="Например, «Сбор на кофемашину»" value={caption} onChange={(e) => edit(() => setCaption(e.target.value))} />
-            {captionHasUnsupportedChars(caption) && <span className="qr-caption-hint">Эмодзи и иероглифы в подпись не попадут — их не нарисует картинка для бота</span>}
+            {captionHasUnsupportedChars(caption) && <span className="qr-caption-hint">Эмодзи и иероглифы в подпись не попадут — их не нарисует картинка</span>}
           </label>
         </div>
         <div className="qr-side">

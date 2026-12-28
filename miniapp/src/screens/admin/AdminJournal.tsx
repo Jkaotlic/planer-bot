@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Input, Placeholder, SegmentedControl, Spinner } from "@telegram-apps/telegram-ui";
 import {
   describeAuditEvent,
+  auditTypeFilterLabel,
   formatAuditMoment,
   auditMonthRange,
   countsKeyLabel,
@@ -22,7 +23,7 @@ import { ActionButton, Card, Group, SelectField, TapHeight } from "../../ui";
 import { initialsOf, personPalette } from "../../lib/people";
 
 /** Событие журнала карточкой. Текст — тот же, что в вебе: общий описатель. */
-export function JournalEventCard({ event }: { event: JournalPage["events"][number] }) {
+export function JournalEventCard({ event, teamTz }: { event: JournalPage["events"][number]; teamTz?: string }) {
   const view = describeAuditEvent(event);
   return (
     <Card>
@@ -31,7 +32,7 @@ export function JournalEventCard({ event }: { event: JournalPage["events"][numbe
         <span style={{ flex: 1, minWidth: 0, fontWeight: 600, fontSize: "var(--app-text-body)" }}>{view.title}</span>
       </div>
       <div style={{ marginTop: 4, color: "var(--tgui--hint_color)", fontSize: "var(--app-text-meta)" }}>
-        {event.actorName ?? "система"} · {formatAuditMoment(event.createdAt)}
+        {event.actorName ?? "система"} · {formatAuditMoment(event.createdAt, teamTz)}
       </div>
       {view.lines.map((line, i) => (
         <div key={i} style={{ marginTop: 3, fontSize: "var(--app-text-meta)", lineHeight: 1.45 }}>{line}</div>
@@ -49,7 +50,7 @@ type Tab = "report" | "history";
  * 26 × 9 has nowhere to go on a phone, and the question a person actually asks
  * is «сколько у Мишина», not «сравни всю сетку разом».
  */
-export function AdminJournal({ today }: { today: string }) {
+export function AdminJournal({ today, teamTz }: { today: string; teamTz?: string }) {
   const [tab, setTab] = useState<Tab>("report");
 
   return (
@@ -66,7 +67,7 @@ export function AdminJournal({ today }: { today: string }) {
           </SegmentedControl.Item>
         </SegmentedControl>
       </TapHeight>
-      {tab === "report" ? <ShiftCounts today={today} /> : <History />}
+      {tab === "report" ? <ShiftCounts today={today} /> : <History teamTz={teamTz} />}
     </>
   );
 }
@@ -329,10 +330,12 @@ function ByPerson({ report }: { report: ShiftCountsReport }) {
 
 const PAGE = 30;
 
-function History() {
+function History({ teamTz }: { teamTz?: string }) {
   const [page, setPage] = useState<JournalPage | null>(null);
   const [type, setType] = useState("");
   const [actor, setActor] = useState("");
+  const [from, setFrom] = useState("");
+  const [to, setTo] = useState("");
   const [offset, setOffset] = useState(0);
   const [error, setError] = useState<string | null>(null);
   /** Bumped by «Повторить». Без него перечитать журнал нечем: эффект зависит от
@@ -342,7 +345,14 @@ function History() {
   useEffect(() => {
     let cancelled = false;
     apiClient
-      .getJournal({ types: type ? [type] : [], actor: actor ? Number(actor) : undefined, limit: PAGE, offset })
+      .getJournal({
+        types: type ? [type] : [],
+        actor: actor ? Number(actor) : undefined,
+        from: from || undefined,
+        to: to || undefined,
+        limit: PAGE,
+        offset,
+      })
       .then((next) => {
         if (cancelled) return;
         setPage(next);
@@ -355,7 +365,7 @@ function History() {
     return () => {
       cancelled = true;
     };
-  }, [type, actor, offset, attempt]);
+  }, [type, actor, from, to, offset, attempt]);
 
   if (error) {
     return (
@@ -396,7 +406,7 @@ function History() {
           <option value="">Все события</option>
           {page.availableTypes.map((available) => (
             <option value={available} key={available}>
-              {describeAuditEvent({ type: available, payload: {} }).title}
+              {auditTypeFilterLabel(available)}
             </option>
           ))}
         </SelectField>
@@ -416,6 +426,43 @@ function History() {
             </option>
           ))}
         </SelectField>
+        <details style={{ marginTop: 4 }}>
+          <summary
+            style={{
+              boxSizing: "border-box", minHeight: "var(--app-tap)", padding: "14px 0",
+              fontSize: "var(--app-text-meta)", color: "var(--tgui--link_color)", cursor: "pointer",
+            }}
+          >
+            Период{from || to ? ` (${from || "…"} — ${to || "…"})` : ""}
+          </summary>
+          <Input
+            header="С"
+            type="date"
+            aria-label="С даты"
+            value={from}
+            onChange={(e) => {
+              setOffset(0);
+              setFrom(e.target.value);
+            }}
+          />
+          <Input
+            header="По"
+            type="date"
+            aria-label="По дату"
+            value={to}
+            onChange={(e) => {
+              setOffset(0);
+              setTo(e.target.value);
+            }}
+          />
+          {(from || to) && (
+            <div style={{ marginTop: 6 }}>
+              <ActionButton compact onClick={() => { setOffset(0); setFrom(""); setTo(""); }}>
+                Сбросить даты
+              </ActionButton>
+            </div>
+          )}
+        </details>
         <div style={{ marginTop: 2, color: "var(--tgui--hint_color)", fontSize: "var(--app-text-meta)" }}>
           {page.total === 0 ? "пусто" : `${page.offset + 1}–${shown} из ${page.total}`}
         </div>
@@ -424,7 +471,7 @@ function History() {
       {page.events.length === 0 ? (
         <Placeholder description="Событий пока нет." />
       ) : (
-        page.events.map((event) => <JournalEventCard event={event} key={event.id} />)
+        page.events.map((event) => <JournalEventCard event={event} teamTz={teamTz} key={event.id} />)
       )}
 
       <Card>

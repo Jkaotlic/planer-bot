@@ -23,6 +23,20 @@ describe("queryAudit and the viewer", () => {
     expect(page.total).toBe(3);
   });
 
+  it("hides honouree-only types and actors from filter dropdown lists too", () => {
+    const db = makeTestDb();
+    const viewer = createEmployee(db, { displayName: "Viewer", inviteToken: "inv-v" }).id;
+    const secretActor = createEmployee(db, { displayName: "SecretAdmin", inviteToken: "inv-s" }).id;
+    const visibleActor = createEmployee(db, { displayName: "VisibleAdmin", inviteToken: "inv-a" }).id;
+
+    recordAudit(db, "birthday_sent", secretActor, { employeeId: viewer, displayName: "Viewer", delivered: 1, intended: 1 });
+    recordAudit(db, "entry_created", visibleActor, { employeeId: viewer, date: "2026-08-10" });
+
+    const page = queryAudit(db, { limit: 50, offset: 0, viewerEmployeeId: viewer });
+    expect(page.availableTypes).toEqual(["entry_created"]);
+    expect(page.availableActors.map((a) => a.displayName)).toEqual(["VisibleAdmin"]);
+  });
+
   it("without a viewer nothing is hidden", () => {
     const db = makeTestDb();
     const viewer = createEmployee(db, { displayName: "Viewer", inviteToken: "inv-v" }).id;

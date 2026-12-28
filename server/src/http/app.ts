@@ -620,7 +620,7 @@ export function createApp(deps: AppDeps): Hono<Env> {
       if (!before) return c.json({ error: "not_found" }, 404);
       // Проверяем все права до первой записи: одна форма может прислать несколько полей.
       if (hasSelfSchedule && !before.isObserver) return c.json({ error: "forbidden" }, 403);
-      if (hasStartTab && body.startTab !== null && !startTabVisible(body.startTab as StartTab, before)) {
+      if (hasStartTab && body.startTab !== null && !startTabVisible(body.startTab as StartTab, { ...before, canAnnounce: canAnnounce(before) })) {
         return c.json({ error: "forbidden" }, 403);
       }
 
