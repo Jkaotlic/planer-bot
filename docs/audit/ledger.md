@@ -4583,9 +4583,8 @@ Telegram принял `sendMessage`, получатель подтвердил �
 
 ### Вопросы владельцу
 
-1. **Обмены сменами поверх отпуска/больничного** (открыт с 26.10): в
-   `server/src/swap/swap-service.ts` `timedOthers` сейчас отбрасывает отсутствия.
-   Нужно решение, оставлять ли так или запрещать обмен поверх отпуска/больничного.
+1. **Обмены сменами поверх отпуска/больничного** — *закрыт решением A3 ниже*:
+   обмены поверх отпуска/больничного запрещены.
 2. **Отзыв JWT и календарной ICS-ссылки при архивации сотрудника** (открыт с 26.11):
    пока `isActive = false`, доступ блокируется текущей записью в БД, но после
    восстановления старый JWT (до истечения срока) и прежняя ICS-ссылка снова
@@ -4603,3 +4602,75 @@ Telegram принял `sendMessage`, получатель подтвердил �
 - `npm audit`, `npm audit --omit=dev`, `npm audit --prefix e2e`: по **0 уязвимостей**.
 - `swiftc -O mac/PlanerBotIcon.swift mac/PlanerBotMenu.swift -o /tmp/planer-menu-check`: exit 0.
 - `git diff --check`: exit 0.
+
+## Проверка и упрощение логики фич (2026-12-28)
+
+Ветка: `feature/audit-2026-12-28` (поверх `df16b698`, от прода `cd6ee678`).
+Утверждённые продуктовые решения:
+
+- **A1 (Опросы Telegram):** нативные опросы оставлены и починены — `stopPoll`
+  вызывается до заморозки итога, минимальный запас дедлайна ≥ 60 с,
+  `isTelegramPollOpenAt` в `/remind`, учёт формата в `hasRecentSamePoll`,
+  поимённые голоса и «Обновить итог» на закрытом нефинализированном опросе в
+  обоих `PollCard.tsx`.
+- **A2 (Сборы и ДР):** сбор активен до явного «Собрали» (`closedAt == null`;
+  после дедлайна/ДР — метка «Срок прошёл», кнопка «✅ Я перевёл» и дожим
+  работают). Два редактора ДР объединены в единый `CollectionEditor`, убран
+  дубль ДР-раунда из «Ближайших ДР».
+- **A3 (Выходные и обмены):** `payroll` считает все реальные `weekend_work`
+  (включая handover и ручные, исключая `offered` и перекрытые `isAbsence`);
+  обмены сменами поверх отпуска/больничного запрещены.
+- **A4 («Любит» и копии наблюдателям):** мёртвая галочка «Любит» убрана из UI;
+  миграция `0052_observer_copies.sql` добавляет `is_copy` в
+  `food_order_recipients` и `poll_recipients`, отделяя копии наблюдателям от
+  порога `>= 2`, знаменателя, `silent` и `remindSilent`.
+- **A5 (Паритет и упрощения):** полный пакет по 4 доменам, включая отвязку
+  Telegram (`unlinkEmployee`), раздел «Виды смен» в меню админа мини-аппа,
+  фильтр дат и `teamTz` в обоих журналах, переименование чек-листов,
+  стартовую вкладку `announce` и обновлённый отчёт «Кто сколько».
+
+### Закрытые коммиты
+
+- [x] `574f42be` — расписание, пулы архивных, CSV-перезапись, напоминания,
+  диапазоны, удаление автоподстановки в `FillWeekPanel` и удаление «Любит».
+- [x] `01a5ae71` — продление больничного, обмены поверх отсутствий, handover и
+  `payroll` выходных.
+- [x] `d06e5881` — `isAbsence(a.category)` в `payroll`, безопасный перенос
+  слота при конфликте `UNIQUE(slot_id, employee_id)`, per-slot `busySlotIds`,
+  кнопки ОК/Отклонить в `EntryForm`, `describeSwapError` и баннер блокировки.
+- [x] `72f452d2` — миграция `0052_observer_copies.sql`, разделение копий в
+  `audience.ts`, починка нативных Telegram-опросов, заказов и анонсов
+  (`.min(1)` в группах адресатов, `audienceKey` и `announcementsInFlight`).
+- [x] `6102be8f` — `shared/src/collection-view.ts`, `isCollectionActive` =
+  `closedAt == null` + `isCollectionOverdue`, единый `CollectionEditor`,
+  исправления автоотправки и захвата ссылок.
+- [x] `e5745b6f` — чек-листы (`isAbsentOn`, `checklistHasContent`, переименование,
+  откат `docFileId`), отвязка Telegram (`unlinkEmployee`, `employee_unlinked`,
+  `countActiveAdmins` с `isNotNull(telegramUserId)`), роли и аудит бота.
+- [x] `8c2b9913` — `notAboutViewer` в `availableTypes`/`availableActors` журнала,
+  `auditTypeFilterLabel`, фильтр дат `from`/`to` и `teamTz` в обоих журналах,
+  `shift-counts.ts` на `listShiftsOverlapping` с разворотом многодневных записей
+  и архивными шаблонами, вкладка `announce`, раздел «Виды смен» в меню админа
+  мини-аппа, правка подсказки в `QrScreen`.
+- [x] `93b5451b` — обновление 8 unit/integration тестов под правила A1–A5.
+- [x] `69398d53` — обновление 2 сценариев `e2e/api.mjs` под `stopPoll` до
+  заморозки и запас ≥ 60 с (A1).
+
+### Проверка итогового пакета
+
+- `npm test`: **531 passed | 1 skipped (532 файла), 5 359 passed | 5 skipped (5 364 теста)**.
+- `npm run typecheck`: exit 0.
+- `npm run lint`: `Checked 885 files in 125ms. No fixes applied.`
+- `npx drizzle-kit check --config drizzle.config.ts`: exit 0.
+- `VITE_BOT_USERNAME=e2e_test_bot npm run build -w @planer/miniapp` и `@planer/admin`: exit 0 (iOS 14 / Chrome 87 check OK).
+- `npm run e2e`: **58/58 PASS**.
+- `npm audit`, `npm audit --omit=dev`, `npm audit --prefix e2e`: по **0 уязвимостей**.
+- `swiftc -O mac/PlanerBotIcon.swift mac/PlanerBotMenu.swift -o /tmp/planer-menu-check`: exit 0.
+- `npx vitest run server/src/db/no-real-names.test.ts`: **1/1 PASS**.
+- `git diff --check`: exit 0.
+
+### Перед выкаткой на прод (`~/planer-bot-prod`)
+
+1. Обязательный бэкап боевой БД через `ops/backup-db.sh` (НЕ `cp`/`rsync`)
+   до применения миграций `0051` и `0052`.
+2. Пересобрать `mac/build/PlanerBotMenu` (менялся `mac/PlanerBotMenu.swift`).
