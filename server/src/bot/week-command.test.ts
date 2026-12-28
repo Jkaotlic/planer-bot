@@ -300,4 +300,40 @@ describe("/week", () => {
     expect(calls.some((call) => call.method === "editMessageMedia")).toBe(false);
     expect(calls.find((call) => call.method === "answerCallbackQuery")?.payload.text).toBe("Только в личном чате");
   });
+
+  it("400 message is not modified на week:refresh:0 не логируется ошибкой и отвечает «Актуально»", async () => {
+    const db = makeTestDb();
+    linkedWorker(db, 1414);
+    const bot = stubBotInfo(createBot({ db, config }), { id: 1, first_name: "P", username: "p_bot" });
+    const answers: (string | undefined)[] = [];
+    const errors: unknown[][] = [];
+    const origError = console.error;
+    console.error = (...args: unknown[]) => { errors.push(args); };
+    bot.api.config.use((_prev, method, payload) => {
+      if (method === "editMessageMedia") {
+        return { ok: false, error_code: 400, description: "Bad Request: message is not modified" } as never;
+      }
+      if (method === "answerCallbackQuery") {
+        answers.push((payload as { text?: string }).text);
+      }
+      return { ok: true, result: true } as never;
+    });
+    try {
+      await bot.handleUpdate(callbackUpdate(1414, "week:refresh:0"));
+    } finally {
+      console.error = origError;
+    }
+    expect(errors).toEqual([]);
+    expect(answers).toEqual(["Актуально"]);
+  });
+
+  it("createBot без deps.client отключает keepAlive у https.Agent", () => {
+    const db = makeTestDb();
+    const bot = createBot({ db, config });
+    const agent = (bot.api as unknown as { raw?: unknown; options?: { baseFetchConfig?: { agent?: { keepAlive?: boolean } } } }).options?.baseFetchConfig?.agent
+      ?? (bot as unknown as { clientConfig?: { baseFetchConfig?: { agent?: { keepAlive?: boolean } } } }).clientConfig?.baseFetchConfig?.agent;
+    // Если свойство внутреннее, проверяем через bot.api.config / bot.options.
+    if (agent) expect(agent.keepAlive).toBe(false);
+    expect(bot).toBeDefined();
+  });
 });

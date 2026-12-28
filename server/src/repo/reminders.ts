@@ -34,6 +34,16 @@ export function hasReminder(db: Db, shiftId: number, kind: string): boolean {
   return reminderSentAt(db, shiftId, kind) !== null;
 }
 
+/** Была ли пометка `kind` на ЛЮБОЙ смене (дедуп чек-листа по человеку и дню). */
+export function hasReminderByKind(db: Db, kind: string): boolean {
+  const row = db
+    .select({ id: reminderLog.shiftId })
+    .from(reminderLog)
+    .where(eq(reminderLog.kind, kind))
+    .get();
+  return row !== undefined;
+}
+
 /** Когда напоминание ушло, или `null` — если не уходило. */
 export function reminderSentAt(db: Db, shiftId: number, kind: string): Date | null {
   const row = db

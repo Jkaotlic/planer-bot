@@ -17,11 +17,14 @@ export interface MyWeekState {
 }
 
 function shorten(text: string, maxBytes: number): string {
-  const clean = text.replace(/\s+/g, " ").trim();
-  if (Buffer.byteLength(clean) <= maxBytes) return clean;
+  // Вычищаем C0-символы (встречаются в Excel-импорте): в JSON каждый раздувается
+  // в 6 байт (`\u0001`) и выбивает `chat_data` за лимит Telegram 1024 байта.
+  const clean = text.replace(/[\s\u0000-\u001f]+/g, " ").trim();
+  const jsonBytes = (s: string) => Buffer.byteLength(JSON.stringify(s)) - 2;
+  if (jsonBytes(clean) <= maxBytes) return clean;
   let result = "";
   for (const char of clean) {
-    if (Buffer.byteLength(result + char + "…") > maxBytes) break;
+    if (jsonBytes(result + char + "…") > maxBytes) break;
     result += char;
   }
   return result + "…";

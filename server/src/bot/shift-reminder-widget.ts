@@ -16,7 +16,9 @@ export function shiftReminderWidget(text: string, shift: ShiftReminderDetails): 
   // Подпись читают в уведомлении и на старых клиентах. Если она не помещается,
   // отправляем привычный текст целиком, включая авторское сообщение.
   if (caption.length > 1024 || caption.includes("\0")) return undefined;
-  const location = shift.location?.replace(/\s+/g, " ").trim().slice(0, 120);
+  const location = shift.location
+    ? Array.from(shift.location.replace(/\s+/g, " ").trim()).slice(0, 120).join("")
+    : "";
   return {
     caption,
     html: `<style>

@@ -229,6 +229,20 @@ export function isPermanentSendFailure(err: unknown): boolean {
 }
 
 /**
+ * Отказ Telegram про сам чат (заблокирован, удалён, не найден), а не про
+ * содержимое сообщения. Обычный 400 (кривая кнопка, длинный текст) этим НЕ
+ * является: его можно починить и дослать в следующем тике.
+ */
+export function isUnreachableChatError(err: unknown): boolean {
+  if (!(err instanceof GrammyError)) return false;
+  if (err.error_code === 403) return true;
+  return (
+    err.error_code === 400 &&
+    /^(?:Bad Request: )?(?:chat not found|user not found|user is deactivated)$/i.test(err.description)
+  );
+}
+
+/**
  * Sends a shift reminder with the button that turns these off.
  *
  * The switch also lives in the Mini App, but nobody goes looking for a setting
@@ -260,6 +274,7 @@ export async function notifyReminder(
         const message = await api.sendWidget({ chat_id: telegramUserId, ...widget, reply_markup: kb });
         return { ok: true, messageId: message.message_id };
       } catch (err) {
+        if (isUnreachableChatError(err)) throw err;
         // Явный отказ запроса позволяет перейти на текст. После сетевой
         // ошибки исход отправки неизвестен, поэтому второй вызов здесь лишний.
         if (!(err instanceof GrammyError && (err.error_code === 400 || err.error_code === 404))) throw err;
@@ -274,11 +289,9 @@ export async function notifyReminder(
     // Код 400 бывает и у неверного текста или кнопки. Такой ответ не доказывает,
     // что чат закрыт, и не должен отменять догоняющее письмо после исправления.
     const telegram = err instanceof GrammyError ? err : undefined;
-    const missingChat = telegram?.error_code === 400 &&
-      /^(?:Bad Request: )?(?:chat not found|user not found|user is deactivated)$/i.test(telegram.description);
     return {
       ok: false,
-      permanent: telegram?.error_code === 403 || missingChat,
+      permanent: isUnreachableChatError(err),
       errorCode: telegram?.error_code,
     };
   }

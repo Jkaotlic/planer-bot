@@ -12,6 +12,7 @@ import {
 import { pollKeyboard, pollTextFor } from "../polls/poll-messenger";
 import { addMenuItem, declineOrder, getOrder, itemsOf, listOrdersFor, removeLastItem, type RemovedStep } from "../orders/order-service";
 import { setOrderPaid, unpaidDebtors } from "../orders/order-payment-service";
+import { inBackground } from "./background";
 import { notifyUser } from "./notify";
 import { orderKeyboard, orderMenu, orderTextFor, payDoneKeyboard, remindUnpaid } from "../orders/order-messenger";
 import { closeOrderWithMessages, closePollWithMessages } from "../food/food-close";
@@ -84,10 +85,6 @@ function fitName(name: string, frame: (name: string) => string): string {
   const chars = Array.from(name);
   while (chars.length > 0 && frame(`${chars.join("")}…`).length > CALLBACK_ANSWER_MAX) chars.pop();
   return frame(`${chars.join("")}…`);
-}
-
-function inBackground(label: string, work: Promise<unknown>): void {
-  void work.catch((err) => console.error(`bot: ${label} failed:`, safeErrorMessage(err)));
 }
 
 async function safeEdit(fn: () => Promise<unknown>): Promise<void> {

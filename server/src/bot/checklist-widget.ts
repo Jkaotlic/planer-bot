@@ -7,6 +7,7 @@ import { canMarkChecklistDate, checklistsFor, markChecklistItem } from "../check
 import { activeChecklistItems, listMarksFor } from "../repo/checklist";
 import { getChecklist } from "../repo/checklists";
 import { getByTelegramId } from "../repo/employees";
+import { isUnreachableChatError } from "./notify";
 import { safeErrorMessage } from "../util/safe-error";
 import { teamNow } from "../util/team-time";
 import { checklistWidgetHtml } from "./checklist-widget-html";
@@ -89,6 +90,7 @@ export async function sendChecklistWidget(
     });
     return true;
   } catch (error) {
+    if (isUnreachableChatError(error)) throw error;
     if (!(error instanceof GrammyError && (error.error_code === 400 || error.error_code === 404))) throw error;
     console.warn("checklist widget: Telegram refused the format:", error.error_code);
     return false;

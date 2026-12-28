@@ -7,11 +7,11 @@ import type { Db } from "../db/client";
 import { activeChecklistItems, listMarksFor } from "../repo/checklist";
 import { checklistIdsByTemplate, getChecklist, updateChecklist } from "../repo/checklists";
 import { getEmployeeById } from "../repo/employees";
-import { getShift, listShiftsOverlapping } from "../repo/shifts";
+import { getShift, listEmployeeShiftsOverlapping, listShiftsOverlapping } from "../repo/shifts";
 import { listActiveTemplates } from "../repo/templates";
-import { addReminder, checklistDocKind, checklistKind, checklistUndeliverableKind, hasReminder } from "../repo/reminders";
+import { addReminder, checklistDocKind, checklistKind, checklistUndeliverableKind, hasReminder, hasReminderByKind } from "../repo/reminders";
 import { sendChecklistWidget } from "../bot/checklist-widget";
-import { isPermanentSendFailure } from "../bot/notify";
+import { isPermanentSendFailure, isUnreachableChatError } from "../bot/notify";
 import { safeErrorMessage } from "../util/safe-error";
 
 /**
@@ -72,10 +72,10 @@ export async function runChecklistTick(
     const textKind = checklistKind(checklistId, now.date, employeeId);
     const docKind = checklistDocKind(checklistId, now.date, employeeId);
     const blockedKind = checklistUndeliverableKind(checklistId, now.date, employeeId);
-    if (hasReminder(db, shift.id, textKind)) continue;
+    if (hasReminder(db, shift.id, textKind) || hasReminderByKind(db, textKind)) continue;
     // Telegram отказал насовсем (заблокировали бота) — повтор до полуночи
     // каждые пять минут ничего не изменит.
-    if (hasReminder(db, shift.id, blockedKind)) continue;
+    if (hasReminder(db, shift.id, blockedKind) || hasReminderByKind(db, blockedKind)) continue;
 
     // Личная галочка «не пиши мне про смены» здесь НЕ проверяется, в отличие от
     // `runReminderTick`: вечернее напоминание — удобство, от которого человек
@@ -89,8 +89,12 @@ export async function runChecklistTick(
     const stillAssigned = () => {
       const current = getShift(db, shift.id);
       const recipient = getEmployeeById(db, employeeId);
-      return current?.employeeId === employeeId && recipient?.isActive &&
-        recipient.telegramUserId === owner.telegramUserId;
+      if (!current || current.employeeId !== employeeId || !recipient?.isActive ||
+          recipient.telegramUserId !== owner.telegramUserId) return false;
+      if (current.date > now.date || (current.endDate ?? current.date) < now.date) return false;
+      if (!checklistsDueToday([current], byTemplate, now.date, employeeId).includes(checklistId)) return false;
+      if (isAbsentOn(listEmployeeShiftsOverlapping(db, employeeId, now.date, now.date), employeeId, now.date)) return false;
+      return true;
     };
     if (!stillAssigned()) continue;
 
@@ -170,14 +174,14 @@ export async function runChecklistTick(
       // в день — своей пометкой: если файл ушёл, а текст упал, следующий тик
       // повторял файл, и при мигающей сети дежурный получал пачку одинаковых docx.
       try {
-        if (!hasReminder(db, shift.id, docKind) && (await sendDoc()) && getShift(db, shift.id)) {
+        if (!hasReminder(db, shift.id, docKind) && !hasReminderByKind(db, docKind) && (await sendDoc()) && getShift(db, shift.id)) {
           addReminder(db, shift.id, docKind);
         }
       } catch (err) {
-        // Отвергнутый файл (протухший file_id) не должен отнимать у дежурного
-        // список: сообщение уходит без него. Сетевой сбой — другое дело, его
-        // пусть повторит следующий тик целиком.
-        if (!isPermanentSendFailure(err)) throw err;
+        // Недоступный чат (403/chat not found) пробрасываем: следом нет смысла
+        // слать текст тому же закрытому чату. Отвергнутый файл (протухший file_id)
+        // не должен отнимать у дежурного список.
+        if (isUnreachableChatError(err) || !isPermanentSendFailure(err)) throw err;
         console.error(`runChecklistTick: shift ${shift.id}, чек-лист ${checklistId}: файл отвергнут:`, safeErrorMessage(err));
       }
       // Клавиатура прикладывается, только если в ней есть кнопки: пустой
@@ -193,7 +197,9 @@ export async function runChecklistTick(
       if (getShift(db, shift.id)) addReminder(db, shift.id, textKind);
       sent += 1;
     } catch (err) {
-      if (isPermanentSendFailure(err) && getShift(db, shift.id)) addReminder(db, shift.id, blockedKind);
+      // Глушим до полуночи только недоступный чат: поправимый 400 (например,
+      // битая ссылка в кнопке) должен уйти на следующем тике после правки.
+      if (isUnreachableChatError(err) && getShift(db, shift.id)) addReminder(db, shift.id, blockedKind);
       // Одна неудача не должна оставить без чек-листа ни остальных дежурных, ни
       // остальные списки этого же: тот же довод, что у `runReminderTick`.
       // Сетевой сбой пометки не ставит — следующий тик попробует снова, и это

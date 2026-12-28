@@ -1,5 +1,5 @@
 import type { Bot } from "grammy";
-import { COLLECTION_SEND_HOUR, collectionTitle } from "@planer/shared";
+import { COLLECTION_SEND_HOUR, collectionTitle, isCollectionActive } from "@planer/shared";
 import type { Db } from "../db/client";
 import { notifyUser, sendOutcome, noticeMuteKeyboard, collectionPaidKeyboard } from "../bot/notify";
 import { recordAudit } from "../repo/audit";
@@ -121,12 +121,19 @@ export async function runBirthdayNoticeTick(
       : "Праздник прошёл раньше, чем бот успел разослать сбор.";
     const text = autoSendFailedMessage(personName ?? "именинника", reason, daysUntil);
     let adminsTold = 0;
-    for (const admin of admins) if (await notifyUser(bot, admin.telegramUserId!, text)) adminsTold += 1;
-    // Не дошло ни до кого — обрыв сети, а не молчание по решению: отметку снимаем.
-    if (admins.length > 0 && adminsTold === 0) clearAutoSent(db, missed.id);
-    recordAudit(db, "collection_auto_send_failed", null, {
-      collectionId: missed.id, employeeId: missed.employeeId, title: collectionTitle(missed, personName), reason,
-    });
+    let transient = 0;
+    for (const admin of admins) {
+      const outcome = await sendOutcome(bot, admin.telegramUserId!, text);
+      if (outcome.ok) adminsTold += 1;
+      else if (!outcome.permanent) transient += 1;
+    }
+    const willRetry = admins.length > 0 && adminsTold === 0 && transient > 0;
+    if (willRetry) clearAutoSent(db, missed.id);
+    if (!willRetry) {
+      recordAudit(db, "collection_auto_send_failed", null, {
+        collectionId: missed.id, employeeId: missed.employeeId, title: collectionTitle(missed, personName), reason,
+      });
+    }
   }
 
   /**
@@ -146,26 +153,25 @@ export async function runBirthdayNoticeTick(
    * нулём — и напоминание уйдёт, потому что разослать руками снова осмысленно.
    */
   for (const stale of roundsToAutoSend(db, today)) {
-    // Помечаем ДО отправки: падение посреди цикла не должно обернуться вторым
-    // письмом всей команде на следующем тике. Тот же довод, что у `markAdminNotified`.
-    markAutoSent(db, stale.id, new Date());
-
-    // Перечитываем, а не работаем со снимком выборки. Замок ловит рассылку,
-    // которая идёт ПРЯМО СЕЙЧАС, — но не ту, что успела закончиться между
-    // выборкой и этой строкой. Рассылка первого раунда — это десятки `await` к
-    // Telegram и секунды реального времени, и всё это время событийный цикл
-    // свободен: ручка `/send` успевает разослать второй раунд целиком и
-    // отпустить замок. По несвежему `sendCount === 0` команда получила бы про
-    // него второе письмо.
+    // Перечитываем ДО `markAutoSent`: пока рассылался предыдущий раунд, админ
+    // мог выключить/перенести автоотправку, закрыть сбор или разослать руками.
     const round = getCollection(db, stale.id);
-    if (!round) continue;
+    if (
+      !round ||
+      round.closedAt != null ||
+      round.autoSendOn == null ||
+      round.autoSendOn > today ||
+      round.autoSentAt != null ||
+      !isCollectionActive(round, today)
+    ) continue;
 
-    // Админ успел разослать руками — это не провал, а сделанная работа.
+    // Ставим отметку до отправки и до выхода по `sendCount > 0`, иначе уже
+    // разосланный руками раунд возвращался бы из выборки каждые 5 минут.
+    markAutoSent(db, round.id, new Date());
     if (round.sendCount > 0) continue;
 
     const personName = round.employeeId != null ? (getEmployeeById(db, round.employeeId)?.displayName ?? null) : null;
     const admins = adminRecipients(db, round.employeeId);
-    // The failure alarms below are not congratulations: they ignore the «celebrations» mute.
     const alarmAdmins = adminRecipientsAlways(db, round.employeeId);
     const preview = previewCollection(db, round, today);
     const daysUntil = round.celebratedOn ? daysBetween(today, round.celebratedOn) : 0;
@@ -173,58 +179,53 @@ export async function runBirthdayNoticeTick(
     if (preview.blocker) {
       const text = autoSendFailedMessage(personName ?? "именинника", preview.blocker, daysUntil);
       let adminsTold = 0;
-      for (const admin of alarmAdmins) if (await notifyUser(bot, admin.telegramUserId!, text)) adminsTold += 1;
-      // Как ниже: «подарка не будет», которое не дошло ни до кого, — не сказанное.
-      if (alarmAdmins.length > 0 && adminsTold === 0) clearAutoSent(db, round.id);
-      recordAudit(db, "collection_auto_send_failed", null, {
-        collectionId: round.id, employeeId: round.employeeId, title: preview.title, reason: preview.blocker,
-      });
+      let transient = 0;
+      for (const admin of alarmAdmins) {
+        const outcome = await sendOutcome(bot, admin.telegramUserId!, text);
+        if (outcome.ok) adminsTold += 1;
+        else if (!outcome.permanent) transient += 1;
+      }
+      const willRetry = alarmAdmins.length > 0 && adminsTold === 0 && transient > 0;
+      if (willRetry) clearAutoSent(db, round.id);
+      if (!willRetry) {
+        recordAudit(db, "collection_auto_send_failed", null, {
+          collectionId: round.id, employeeId: round.employeeId, title: preview.title, reason: preview.blocker,
+        });
+      }
       continue;
     }
 
     if (!claimCollectionSend(round.id, db)) {
-      // Замок занят — рассылает кто-то прямо сейчас, а мы даже не пробовали, и
-      // отметку о попытке надо снять. С ней `roundsToAutoSend` не вернёт раунд
-      // никогда: ни письма команде, ни письма админам — молчащий тупик, ровно
-      // тот, что «всё под контролем, а подарка не будет». Второго письма это не
-      // открывает: удавшаяся чужая рассылка ставит `sendCount`, и проверка выше
-      // отсечёт раунд на следующем тике сама.
       clearAutoSent(db, round.id);
       continue;
     }
     try {
       let delivered = 0;
-      // То же письмо, что уходит руками из `/send`, — и с той же кнопкой «Я перевёл».
       for (const recipient of collectionAudience(db, round)) {
         if (await notifyUser(bot, recipient.telegramUserId!, preview.message, collectionPaidKeyboard(round.id))) delivered += 1;
       }
       if (delivered > 0) {
         markCollectionSent(db, round.id, delivered, new Date(), preview.recipients.map((r) => r.employeeId));
       }
-      // `actorEmployeeId = null` — обе консоли уже рисуют такое как «система».
-      // Отдельное событие завело бы второй способ прочитать одно и то же.
-      recordAudit(db, "collection_sent", null, {
-        collectionId: round.id, employeeId: round.employeeId, title: preview.title,
-        // `round: 0` при нуле доставленных — тот же счёт, что у ручки `/send`:
-        // `markCollectionSent` выше раунд не засчитал, и лента не должна писать
-        // «Разослан сбор» про письмо, которого никто не получил.
-        round: delivered > 0 ? 1 : 0, delivered, intended: preview.recipients.length, auto: true,
-      });
 
       const report = delivered > 0
         ? autoSentMessage(personName ?? "именинника", delivered, preview.recipients.length)
         : autoSendFailedMessage(personName ?? "именинника", "Telegram не принял ни одного письма.", daysUntil);
-      // Ноль доставленных — это провал, а не тихий успех: `markCollectionSent`
-      // выше его не засчитал, и админ обязан узнать об этом словами.
-      // Провал — сквозь выключатель, отчёт об успехе — по нему.
       let adminsTold = 0;
-      for (const admin of delivered > 0 ? admins : alarmAdmins) if (await notifyUser(bot, admin.telegramUserId!, report)) adminsTold += 1;
-      // Не узнал никто — ни команда, ни админы: это обрыв сети, а не отказ, и
-      // отметку о попытке надо снять, иначе сбор пропадёт молча (пять обрывов
-      // ENOTFOUND за сентябрь 2026). Второго письма это не открывает — первого
-      // никто не получил; а раз админам «⚠️» дошёл, повторять каждые пять минут
-      // незачем, дальше решают они.
-      if (delivered === 0 && adminsTold === 0) clearAutoSent(db, round.id);
+      let transient = 0;
+      for (const admin of delivered > 0 ? admins : alarmAdmins) {
+        const outcome = await sendOutcome(bot, admin.telegramUserId!, report);
+        if (outcome.ok) adminsTold += 1;
+        else if (!outcome.permanent) transient += 1;
+      }
+      const willRetry = delivered === 0 && adminsTold === 0 && transient > 0;
+      if (willRetry) clearAutoSent(db, round.id);
+      if (!willRetry) {
+        recordAudit(db, "collection_sent", null, {
+          collectionId: round.id, employeeId: round.employeeId, title: preview.title,
+          round: delivered > 0 ? 1 : 0, delivered, intended: preview.recipients.length, auto: true,
+        });
+      }
       sent += delivered;
     } finally {
       releaseCollectionSend(round.id, db);

@@ -1,5 +1,5 @@
 import type { Bot } from "grammy";
-import { COLLECTION_SEND_HOUR, autoSendDateFor, autoSendLabel, formatDayMonth, isCollectionActive } from "@planer/shared";
+import { COLLECTION_SEND_HOUR, autoSendDateFor, autoSendLabel, clampTelegramText, formatDayMonth, isCollectionActive } from "@planer/shared";
 import type { Db } from "../db/client";
 import type { Collection } from "../db/schema";
 import { notifyUser } from "../bot/notify";
@@ -173,7 +173,7 @@ export function linkAcceptedMessage(
     : autoSendOn > today
       ? `Разошлю команде ${formatDayMonth(autoSendOn)} в ${COLLECTION_SEND_HOUR}`
       : "Разошлю команде сегодня";
-  return [
+  return clampTelegramText([
     `Принял ссылку для сбора на ${personName}.`,
     `${when} — ${recipientCount} чел., кроме именинника.`,
     "",
@@ -181,5 +181,5 @@ export function linkAcceptedMessage(
     "———",
     letter,
     "———",
-  ].join("\n");
+  ].join("\n"), () => "…часть письма скрыта");
 }

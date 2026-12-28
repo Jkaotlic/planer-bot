@@ -95,7 +95,7 @@ const tickRound = createTickScheduler([
     // пятиминутным тиком, что и остальные: своего таймера не заводит.
     { name: "food", run: () => runFoodTick(db, bot, teamNow(config.teamTz)) },
 ]);
-setInterval(tickRound, REMINDER_TICK_MS);
+const reminderTimer = setInterval(tickRound, REMINDER_TICK_MS);
 
 // У короткого опроса к общему пятиминутному тику уже может истечь срок.
 const pollInviteRound = createTickScheduler([
@@ -137,6 +137,7 @@ let shuttingDown = false;
 const shutdown = () => {
   if (shuttingDown) return;
   shuttingDown = true;
+  clearInterval(reminderTimer);
   clearInterval(pollInviteTimer);
   void shutdownSafely({
     bot,

@@ -107,7 +107,9 @@ export function installLivenessTracker(bot: Bot, liveness: TelegramLiveness): vo
       return res;
     } catch (error) {
       // `bot.stop()` тоже обрывает висящий опрос — это не потеря связи.
-      if (!signal?.aborted) liveness.recordFailure();
+      // А `AbortSignal.timeout(...)` у виджетов — настоящий отказ по сроку.
+      const isTimeout = signal?.aborted && (signal.reason as { name?: string } | undefined)?.name === "TimeoutError";
+      if (!signal?.aborted || isTimeout) liveness.recordFailure();
       throw error;
     }
   });

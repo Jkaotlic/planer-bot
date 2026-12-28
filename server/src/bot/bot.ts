@@ -1,5 +1,7 @@
 import { createHash } from "node:crypto";
-import { Bot, InlineKeyboard, InputFile, Keyboard, type ApiClientOptions, type Context } from "grammy";
+import https from "node:https";
+import { Bot, GrammyError, InlineKeyboard, InputFile, Keyboard, type ApiClientOptions, type Context } from "grammy";
+import { inBackground, safeAnswer } from "./background";
 import { DEFAULT_API_TIMEOUTS, installApiTimeouts, type ApiTimeouts } from "./api-timeouts";
 import { installLivenessTracker, type TelegramLiveness } from "./telegram-liveness";
 import type { Db } from "../db/client";
@@ -310,7 +312,16 @@ const FALLBACK_COOLDOWN_MS = 60_000;
 
 export function createBot(deps: BotDeps): Bot {
   const { db, config } = deps;
-  const bot = new Bot(config.botToken, deps.client ? { client: deps.client } : undefined);
+  // Туннель роутера обрывает простаивающие соединения к api.telegram.org на ~20 с
+  // (см. `polling.ts`), а общий `https.Agent({ keepAlive: true })` grammY без
+  // freeSocketTimeout переиспользует мёртвые сокеты и ловит ECONNRESET / таймауты.
+  const client: ApiClientOptions | undefined = deps.client ?? {
+    baseFetchConfig: {
+      compress: true,
+      agent: new https.Agent({ keepAlive: false }),
+    },
+  };
+  const bot = new Bot(config.botToken, { client });
   // На один экземпляр бота, а не на модуль: тесты создают бота заново в каждом
   // кейсе, и общее состояние на уровне модуля склеило бы кулдаун одного теста
   // с другим, у которого тот же tgId.
@@ -323,10 +334,13 @@ export function createBot(deps: BotDeps): Bot {
   installBlockedTracker(bot, db);
 
   // Написал или нажал — значит, бот ему снова доступен (см. `installBlockedTracker`).
+  // В grammY 1.44 у `widget_query` нет `ctx.from`, поэтому достаём его и оттуда.
   bot.use(async (ctx, next) => {
-    if (ctx.from && !ctx.from.is_bot) {
+    const widgetFrom = (ctx.update as { widget_query?: { from?: { id: number; is_bot: boolean } } }).widget_query?.from;
+    const from = ctx.from ?? widgetFrom;
+    if (from && !from.is_bot) {
       try {
-        clearBotBlocked(db, ctx.from.id);
+        clearBotBlocked(db, from.id);
       } catch (err) {
         console.error("clearBotBlocked failed:", safeErrorMessage(err));
       }
@@ -984,7 +998,7 @@ export function createBot(deps: BotDeps): Bot {
       reply_markup: {
         inline_keyboard: lists.map((list) => [
           {
-            text: list.docFileId ? `${list.name} · заменить файл` : list.name,
+            text: list.docFileId || list.docPath ? `${list.name} · заменить файл` : list.name,
             callback_data: `checklist:doc:${list.id}`,
           },
         ]),
@@ -1009,10 +1023,10 @@ export function createBot(deps: BotDeps): Bot {
     startDocPending(db, who.me.id, checklistId);
     await ctx.answerCallbackQuery();
     await ctx.reply(
-      list.docFileId
+      list.docFileId || list.docPath
         ? `«${list.name}»: сейчас приложено «${list.docName ?? "файл"}».\nПришли новый файл одним сообщением — он заменит прежний.`
         : `«${list.name}»: пришли файл одним сообщением — он будет уходить дежурным вместе со списком.`,
-      list.docFileId
+      list.docFileId || list.docPath
         ? { reply_markup: { inline_keyboard: [[{ text: "🗑 Убрать файл", callback_data: `checklist:docclear:${list.id}` }]] } }
         : undefined,
     );
@@ -1214,10 +1228,18 @@ export function createBot(deps: BotDeps): Bot {
     }
     const autoSendOn = autoSendDateFor(collection.celebratedOn, today, Number(ctx.match[2]));
     updateCollection(db, collection.id, { autoSendOn });
-    await ctx.answerCallbackQuery({ text: "Переставил" });
-    await reportAutoSendChange(who.me.id, collection, autoSendOn);
+    recordAutoSendAudit(who.me.id, collection, autoSendOn);
+    await safeAnswer(ctx, { text: "Переставил" }, "collection autoday answer");
+    inBackground("collection autoday notify", reportAutoSendChange(who.me.id, collection, autoSendOn));
     await ctx.reply(autoSendLabel(autoSendOn, today) ?? "Автоотправка выключена.");
   });
+
+  function recordAutoSendAudit(actorId: number, collection: { id: number; title: string | null; employeeId: number | null; autoSendOn: string | null }, autoSendOn: string | null): void {
+    recordAudit(db, "collection_updated", actorId, {
+      collectionId: collection.id, employeeId: collection.employeeId, title: collection.title,
+      autoSendOn, autoSendOnBefore: collection.autoSendOn,
+    });
+  }
 
   /**
    * Автоотправка — письмо всей команде в назначенный день. Её выключение или
@@ -1227,10 +1249,6 @@ export function createBot(deps: BotDeps): Bot {
    */
   async function reportAutoSendChange(actorId: number, collection: { id: number; title: string | null; employeeId: number | null; autoSendOn: string | null }, autoSendOn: string | null): Promise<void> {
     const what = collection.title ?? (collection.employeeId != null ? `ДР ${getEmployeeById(db, collection.employeeId)?.displayName ?? ""}`.trim() : "сбор");
-    recordAudit(db, "collection_updated", actorId, {
-      collectionId: collection.id, employeeId: collection.employeeId, title: collection.title,
-      autoSendOn, autoSendOnBefore: collection.autoSendOn,
-    });
     const who = getEmployeeById(db, actorId)?.displayName ?? "Админ";
     const change = autoSendOn ? `перенесена на ${formatDayMonth(autoSendOn)}` : "выключена";
     const exceptEmployeeIds = [actorId, ...(collection.employeeId != null ? [collection.employeeId] : [])];
@@ -1267,8 +1285,9 @@ export function createBot(deps: BotDeps): Bot {
     // Гасим только автоотправку. Ссылку не трогаем: отвязывать её заодно —
     // значит наказывать за нажатие кнопки «подожди».
     updateCollection(db, collection.id, { autoSendOn: null });
-    await ctx.answerCallbackQuery({ text: "Не разошлю" });
-    await reportAutoSendChange(who.me.id, collection, null);
+    recordAutoSendAudit(who.me.id, collection, null);
+    await safeAnswer(ctx, { text: "Не разошлю" }, "collection autooff answer");
+    inBackground("collection autooff notify", reportAutoSendChange(who.me.id, collection, null));
     await ctx.reply("Не разошлю сам. Сбор остался в «Днях рождения» — разошлёшь, когда решишь.");
   });
 
@@ -1421,11 +1440,12 @@ export function createBot(deps: BotDeps): Bot {
     setWeekLegend(db, who.me.id, showLegend);
     const { monday, today } = mondayForOffset(offset);
     let answered = false;
+    let toast = showLegend ? "Показываю расшифровку" : "Убрал расшифровку";
     try {
       const image: WeekImage = buildWeekImage(db, monday, today, showLegend);
       if (image.kind === "text") {
         answered = true;
-        await ctx.answerCallbackQuery({ text: image.text });
+        await safeAnswer(ctx, { text: image.text }, "week legend text");
         return;
       }
       await ctx.editMessageMedia(
@@ -1433,11 +1453,17 @@ export function createBot(deps: BotDeps): Bot {
         { reply_markup: weekKeyboard(offset, showLegend) },
       );
       answered = true;
-      await ctx.answerCallbackQuery({ text: showLegend ? "Показываю расшифровку" : "Убрал расшифровку" });
     } catch (err) {
-      console.error("week: legend redraw failed:", safeErrorMessage(err));
-      if (!answered) await ctx.answerCallbackQuery({ text: "Не получилось — пришли /week заново" });
+      if (err instanceof GrammyError && err.error_code === 400 && /message is not modified/i.test(err.description)) {
+        answered = true;
+        toast = "Актуально";
+      } else {
+        console.error("week: legend redraw failed:", safeErrorMessage(err));
+        if (!answered) await safeAnswer(ctx, { text: "Не получилось — пришли /week заново" }, "week legend fallback");
+        return;
+      }
     }
+    await safeAnswer(ctx, { text: toast }, "week legend answer");
   });
 
   // «Обновить» — то же листание с нулевым шагом: картинка перерисовывается по
@@ -1481,14 +1507,12 @@ export function createBot(deps: BotDeps): Bot {
     // a picture that in fact just updated. Once the redraw itself is done,
     // failing to also clear the button's spinner isn't worth either risk.
     let answered = false;
+    let toast: string | undefined = isRefresh ? "Обновил" : undefined;
     try {
       const image: WeekImage = buildWeekImage(db, monday, today, who.me.weekLegend);
       if (image.kind === "text") {
-        // Set before the call, not after: here the answer *is* the useful
-        // action, so retrying it in the catch would be a second live answer for
-        // one tap — the very hole the flag exists to close.
         answered = true;
-        await ctx.answerCallbackQuery({ text: image.text });
+        await safeAnswer(ctx, { text: image.text }, "week text");
         return;
       }
       await ctx.editMessageMedia(
@@ -1496,14 +1520,17 @@ export function createBot(deps: BotDeps): Bot {
         { reply_markup: weekKeyboard(offset, who.me.weekLegend) },
       );
       answered = true;
-      await ctx.answerCallbackQuery(isRefresh ? { text: "Обновил" } : undefined);
     } catch (err) {
-      console.error("week: redraw failed:", safeErrorMessage(err));
-      // Also what a person sees once the message crosses Telegram's 48-hour
-      // edit window (see weekKeyboard's comment) — the toast has to point
-      // somewhere that still works, so it names the way back in.
-      if (!answered) await ctx.answerCallbackQuery({ text: "Не получилось — пришли /week заново" });
+      if (err instanceof GrammyError && err.error_code === 400 && /message is not modified/i.test(err.description)) {
+        answered = true;
+        toast = "Актуально";
+      } else {
+        console.error("week: redraw failed:", safeErrorMessage(err));
+        if (!answered) await safeAnswer(ctx, { text: "Не получилось — пришли /week заново" }, "week fallback");
+        return;
+      }
     }
+    await safeAnswer(ctx, toast ? { text: toast } : undefined, "week answer");
   });
 
   /**
@@ -1519,7 +1546,7 @@ export function createBot(deps: BotDeps): Bot {
     }
     const me = who.me;
     setRemindersEnabled(db, me.id, enabled);
-    await ctx.answerCallbackQuery({ text: enabled ? "Включил 🔔" : "Больше не буду 🔕" });
+    await safeAnswer(ctx, { text: enabled ? "Включил 🔔" : "Больше не буду 🔕" }, "reminders answer");
     if (!enabled) {
       // Essential: tell them where to turn these back on again. Sent before the
       // cosmetic button-swap below so a transient Telegram failure on that edit
@@ -1574,7 +1601,7 @@ export function createBot(deps: BotDeps): Bot {
       return;
     }
     setNoticeMuted(db, who.me.id, kind, true);
-    await ctx.answerCallbackQuery({ text: "Больше не буду 🔕" });
+    await safeAnswer(ctx, { text: "Больше не буду 🔕" }, "notice mute answer");
     // Существенное — до косметики: человек должен знать, где вернуть обратно.
     await ctx.reply(
       `«${ADMIN_NOTICE_LABELS[kind].title}» больше не пишу. Вернуть — в мини-аппе, «Админ» → «Настройки».`,
@@ -1629,7 +1656,7 @@ export function createBot(deps: BotDeps): Bot {
       return;
     }
     clearBugPending(db, who.me.id);
-    await ctx.answerCallbackQuery({ text: "Ок, не буду ждать" });
+    await safeAnswer(ctx, { text: "Ок, не буду ждать" }, "bug cancel answer");
     await safeEdit(() => ctx.editMessageReplyMarkup());
     // `replyWithMenu`, а не руками собранный `menuFor(ctx.from.id, ...)`: в
     // callback-контексте `ctx.from` есть всегда, так что замена побайтово
@@ -1651,67 +1678,58 @@ export function createBot(deps: BotDeps): Bot {
 
     const res = action === "accept" ? acceptSwap(db, id, me.id, teamNow(config.teamTz)) : declineSwap(db, id, me.id);
     if (!res.ok) {
-      await ctx.answerCallbackQuery({ text: reasonToRu(res.reason) });
-      // The tapper just read why in that toast. The initiator proposed this and
-      // did nothing since — without a word here their request just turns
-      // «Истекло» in the archive with no cause attached.
       if (res.expired) {
         const payload = swapAuditPayload(db, res.expired);
         recordAudit(db, "swap_expired", me.id, payload);
+        await safeAnswer(ctx, { text: reasonToRu(res.reason) }, "swap expired answer");
         const initiatorTg = getEmployeeById(db, res.expired.fromEmployeeId)?.telegramUserId;
-        if (initiatorTg != null) await notifyUser(bot, initiatorTg, swapExpiredText(payload, "shift_changed"));
+        if (initiatorTg != null) inBackground("swap expired notify", notifyUser(bot, initiatorTg, swapExpiredText(payload, "shift_changed")));
+      } else {
+        await safeAnswer(ctx, { text: reasonToRu(res.reason) }, "swap refusal answer");
       }
       return;
     }
 
-    await ctx.answerCallbackQuery({ text: action === "accept" ? "Принято ✅" : "Отклонено" });
+    // Аудит пишется синхронно ДО любых await: просроченный ответ на кнопку не
+    // должен отменять журнал принятого/отклонённого обмена и авто-отмен.
+    const auditPayload = swapAuditPayload(db, res.request);
+    recordAudit(db, action === "accept" ? "swap_accepted" : "swap_declined", me.id, auditPayload);
+    const siblingAudits = action === "accept"
+      ? (res.cancelledSiblings ?? []).map((sibling) => {
+          const payload = swapAuditPayload(db, sibling);
+          recordAudit(db, "swap_auto_cancelled", me.id, payload);
+          return { sibling, payload };
+        })
+      : [];
 
-    // Journal it exactly like the mini-app's own accept/decline route does
-    // (same event type, same payload shape) — tapping the Telegram button is
-    // the easier, more likely path, and it used to leave no trail at all.
-    recordAudit(db, action === "accept" ? "swap_accepted" : "swap_declined", me.id, swapAuditPayload(db, res.request));
+    await safeAnswer(ctx, { text: action === "accept" ? "Принято ✅" : "Отклонено" }, "swap answer");
 
-    // Essential notifications happen before the cosmetic edit further down —
-    // a transient Telegram failure on that edit must never suppress the
-    // initiator hearing about their swap, the admins hearing it happened, or a
-    // bumped sibling proposal's counterparty hearing why their buttons died.
     const initiatorTg = getEmployeeById(db, res.counterpartyId)?.telegramUserId;
-    if (initiatorTg != null) {
-      const payload = swapAuditPayload(db, res.request);
-      await notifyUser(bot, initiatorTg, action === "accept" ? swapAcceptedText(payload) : swapDeclinedText(payload));
-    }
-    if (action === "accept") {
-      // Тот же хвост про пул, что и на маршруте мини-аппа: без него два входа
-      // расскажут админам разное про один и тот же обмен.
-      await notifyAdmins(
-        bot,
-        db,
-        "swaps",
-        swapAcceptedAdminText(
-          swapAuditPayload(db, res.request),
-          outsidePoolFacts(db, res.request).map(dutyNoticeForAdmins),
-        ),
-      );
-      // Accepting can silently auto-cancel other pending swaps that touched the
-      // same shift(s). Both sides hear about it — the counterparty whose buttons
-      // just died, and the initiator who has been waiting and would otherwise
-      // read «Отменено» as their own doing. Same rule as the mini-app route.
-      for (const sibling of res.cancelledSiblings ?? []) {
-        // Its own journal event, not `swap_cancelled` — nobody withdrew these,
-        // this accept knocked them out, and it is filed under whoever tapped.
-        const payload = swapAuditPayload(db, sibling);
-        recordAudit(db, "swap_auto_cancelled", me.id, payload);
-        const text = swapAutoCancelledText(payload);
-        for (const employeeId of [sibling.fromEmployeeId, sibling.toEmployeeId]) {
-          const siblingTg = getEmployeeById(db, employeeId)?.telegramUserId;
-          if (siblingTg != null) await notifyUser(bot, siblingTg, text);
+    const fanOutWork = async () => {
+      if (initiatorTg != null) {
+        await notifyUser(bot, initiatorTg, action === "accept" ? swapAcceptedText(auditPayload) : swapDeclinedText(auditPayload));
+      }
+      if (action === "accept") {
+        await notifyAdmins(
+          bot,
+          db,
+          "swaps",
+          swapAcceptedAdminText(
+            auditPayload,
+            outsidePoolFacts(db, res.request).map(dutyNoticeForAdmins),
+          ),
+        );
+        for (const { sibling, payload } of siblingAudits) {
+          const text = swapAutoCancelledText(payload);
+          for (const employeeId of [sibling.fromEmployeeId, sibling.toEmployeeId]) {
+            const siblingTg = getEmployeeById(db, employeeId)?.telegramUserId;
+            if (siblingTg != null) await notifyUser(bot, siblingTg, text);
+          }
         }
       }
-    }
+    };
+    inBackground("swap notify", fanOutWork());
 
-    // Only the buttons go stale here — the proposal text (who offered what) is
-    // still exactly what the person needs to make sense of what just happened,
-    // so leave it and just drop Принять/Отклонить.
     await safeEdit(() => ctx.editMessageReplyMarkup());
   });
 
@@ -1765,21 +1783,20 @@ export function createBot(deps: BotDeps): Bot {
       await ctx.answerCallbackQuery({ text });
       return;
     }
-    await ctx.answerCallbackQuery({ text: action === "confirm" ? "Беру ✅" : "Отказ" });
+    await safeAnswer(ctx, { text: action === "confirm" ? "Беру ✅" : "Отказ" }, "weekend answer");
 
-    // Essential: admins need to know, before the cosmetic edit below — a
-    // transient Telegram failure on that edit must never swallow this.
     const slot = getVacantSlot(db, res.slotId);
     const slotLine = slot ? slotLineOf(slot) : "выходную смену";
-    await notifyAdmins(
-      bot,
-      db,
-      "weekend",
-      action === "confirm" ? weekendConfirmedAdminText(me.displayName, slotLine) : weekendDeclinedAdminText(me.displayName, slotLine),
+    inBackground(
+      "weekend notify admins",
+      notifyAdmins(
+        bot,
+        db,
+        "weekend",
+        action === "confirm" ? weekendConfirmedAdminText(me.displayName, slotLine) : weekendDeclinedAdminText(me.displayName, slotLine),
+      ),
     );
 
-    // Only the buttons go stale — the offer text (which slot, which hours) is
-    // still what the person needs, so leave it and just drop Беру/Не смогу.
     await safeEdit(() => ctx.editMessageReplyMarkup());
   });
 
