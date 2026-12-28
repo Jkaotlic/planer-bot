@@ -364,6 +364,20 @@ describe("замок рассылки", () => {
       releaseCollectionSend(2);
     }
   });
+
+  it("не даёт править или удалять сбор, пока идёт рассылка", () => {
+    const db = makeTestDb();
+    const draft = createCustomCollection(db, blank({ title: "В полёте", collectUrl: "https://example.test/c/9" }));
+    expect(claimCollectionSend(draft.id, db)).toBe(true);
+    try {
+      expect(updateCollection(db, draft.id, { title: "Новое название" }).ok).toBe(false);
+      expect(deleteCollection(db, draft.id).ok).toBe(false);
+      expect(getCollection(db, draft.id)?.title).toBe("В полёте");
+    } finally {
+      releaseCollectionSend(draft.id, db);
+    }
+    expect(deleteCollection(db, draft.id)).toEqual({ ok: true });
+  });
 });
 
 /** Reading a row back is needed often enough to earn a name. */

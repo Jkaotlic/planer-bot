@@ -553,6 +553,30 @@ describe("DELETE of a pending sick leave: the database work finishes before Tele
     // Wrong implementation caught: the delete after the letters leaves a restart-stranded row between the two.
     expect(seen).toEqual({ row: undefined, handover: "cancelled" });
   });
+
+  it("DELETE of an approved sick leave also finishes DB work before sending Telegram notices", async () => {
+    const db = makeTestDb();
+    const me = worker(db, 725, "Аня");
+    const mate = worker(db, 726, "Олег");
+    const shift = createShift(db, { employeeId: me.id, date: day(1), start: "08:00", end: "17:00", category: "shift", title: "Утро" });
+    const sick = createShift(db, { employeeId: me.id, date: day(1), category: "sick_leave" });
+    const handover = createHandover(db, {
+      shiftId: shift.id, sickEntryId: sick.id, fromEmployeeId: me.id, offeredToEmployeeId: mate.id, status: "offered",
+    });
+    let seen: unknown = "never reached";
+    const { bot } = fakeBot(async (recipient) => {
+      if (recipient === 726 && seen === "never reached") {
+        seen = { row: getShift(db, sick.id), handover: getHandover(db, handover.id)?.status };
+      }
+    });
+    const app = createApp({ db, config, bot });
+    const token = await tokenFor(app, 725);
+
+    const res = await app.request(new Request(`http://x/api/my/entries/${sick.id}`, authed(token, undefined, "DELETE")));
+
+    expect(res.status).toBe(200);
+    expect(seen).toEqual({ row: undefined, handover: "cancelled" });
+  });
 });
 
 describe("PATCH /api/my/entries/:id", () => {
@@ -795,6 +819,36 @@ describe("своя смена наблюдателя", () => {
     const entryId = (await res.json()).entry.id;
     await approveSickLeave(sickApprovalDeps(null, db, config), entryId, boss.id);
     expect(listHandoversForEntry(db, entryId)).not.toHaveLength(0);
+  });
+
+  it("PATCH собственной смены админом сбрасывает templateId и unrecognisedCode и гасит висящий обмен", async () => {
+    const db = makeTestDb();
+    const admin = worker(db, 611, "Босс");
+    setEmployeeAdmin(db, admin.id, true);
+    const mate = worker(db, 612, "Игорь");
+    const sa = createShift(db, {
+      date: day(2), start: "09:00", end: "18:00", category: "shift",
+      templateId: 2, title: "День", employeeId: admin.id,
+    });
+    const sb = createShift(db, {
+      date: day(2), start: "12:00", end: "21:00", category: "shift", employeeId: mate.id,
+    });
+    const { bot, sent } = fakeBot();
+    const app = createApp({ db, config, bot });
+    const token = await tokenFor(app, 611);
+    const swapRes = await app.request("/api/swaps", authed(token, { fromShiftId: sa.id, toShiftId: sb.id }));
+    const swapId = (await swapRes.json()).request.id as number;
+    sent.length = 0;
+
+    const patchRes = await app.request(`/api/my/entries/${sa.id}`, authed(token, {
+      category: "shift", date: day(2), start: "10:00", end: "19:00",
+    }, "PATCH"));
+
+    expect(patchRes.status).toBe(200);
+    expect(getShift(db, sa.id)?.templateId).toBeNull();
+    const swaps = (await (await app.request("/api/swaps", { headers: { Authorization: `Bearer ${token}` } })).json()).swaps as { id: number; status: string }[];
+    expect(swaps.find((s) => s.id === swapId)?.status).toBe("expired");
+    expect(sent.filter((m) => m.to === 612).map((m) => m.text).join("\n")).toContain("Обмен неактуален");
   });
 });
 

@@ -306,7 +306,13 @@ export const handovers = sqliteTable("handovers", {
   fannedAt: integer({ mode: "timestamp" }),
   takenByEmployeeId: integer().references(() => employees.id),
   resolvedAt: integer({ mode: "timestamp" }),
-});
+},
+  (t) => [
+    index("handover_status").on(t.status),
+    index("handover_shift").on(t.shiftId),
+    index("handover_sick_entry").on(t.sickEntryId),
+  ],
+);
 
 export const handoverDeclines = sqliteTable(
   "handover_declines",
@@ -436,7 +442,11 @@ export const weekendAssignments = sqliteTable(
   },
   // One assignment per person per slot — a slot can need several people, so the
   // uniqueness is on the pair, not on the slot alone.
-  (t) => [uniqueIndex("weekend_assignment_slot_employee").on(t.slotId, t.employeeId)],
+  (t) => [
+    uniqueIndex("weekend_assignment_slot_employee").on(t.slotId, t.employeeId),
+    index("weekend_assignment_shift").on(t.shiftId),
+    index("weekend_assignment_employee").on(t.employeeId),
+  ],
 );
 
 /** Who is allowed on a preset. ZERO rows for a preset means everyone is allowed. */
@@ -745,7 +755,9 @@ export const checklistItems = sqliteTable("checklist_items", {
    */
   isActive: integer({ mode: "boolean" }).notNull().default(true),
   createdAt: createdAt(),
-});
+},
+  (t) => [index("checklist_item_checklist").on(t.checklistId)],
+);
 
 /**
  * Отметка: такой-то человек такого-то числа прошёл такой-то пункт.
@@ -847,6 +859,7 @@ export const pollRecipients = sqliteTable(
     primaryKey({ columns: [t.pollId, t.employeeId] }),
     uniqueIndex("poll_recipient_telegram_poll").on(t.telegramPollId),
     index("poll_recipient_telegram_invite_due").on(t.telegramInviteState, t.telegramInviteRetryAt),
+    index("poll_recipient_employee").on(t.employeeId),
   ],
 );
 
@@ -922,7 +935,9 @@ export const foodMenuItems = sqliteTable("food_menu_items", {
   unit: text().$type<"pcs" | "kg">().notNull().default("pcs"),
   stepGrams: integer(),
   archivedAt: integer({ mode: "timestamp" }),
-});
+},
+  (t) => [index("food_menu_item_place").on(t.placeId)],
+);
 
 export type FoodPlace = typeof foodPlaces.$inferSelect;
 export type FoodMenuItem = typeof foodMenuItems.$inferSelect;
@@ -957,7 +972,10 @@ export const foodOrderRecipients = sqliteTable(
     employeeId: integer().notNull().references(() => employees.id),
     messageId: integer(),
   },
-  (t) => [primaryKey({ columns: [t.orderId, t.employeeId] })],
+  (t) => [
+    primaryKey({ columns: [t.orderId, t.employeeId] }),
+    index("food_order_recipient_employee").on(t.employeeId),
+  ],
 );
 
 /** Ожидающие доставки письма при закрытии опроса или заказа. */

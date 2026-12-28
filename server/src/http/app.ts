@@ -248,8 +248,8 @@ function rangeLabel(input: { title?: string | null; category: EntryCategory; sta
  * диапазон эту проверку не делал вовсе, и обмен на переписанную смену
  * оставался висеть.
  */
-type TradeFields = { date: string; endDate: string | null; start: string | null; end: string | null; templateId: number | null; category: EntryCategory };
-const TRADE_FIELDS = ["date", "endDate", "start", "end", "templateId", "category"] as const;
+type TradeFields = { date: string; endDate: string | null; start: string | null; end: string | null; templateId: number | null; category: EntryCategory; employeeId: number | null };
+const TRADE_FIELDS = ["date", "endDate", "start", "end", "templateId", "category", "employeeId"] as const;
 function tradeFieldsChanged(before: TradeFields, after: TradeFields): boolean {
   return TRADE_FIELDS.some((field) => after[field] !== before[field]);
 }
@@ -1181,7 +1181,7 @@ export function createApp(deps: AppDeps): Hono<Env> {
     if (preview.blocker) return c.json({ error: preview.blocker }, 409);
     if (!bot) return c.json({ error: "Бот не запущен — рассылка недоступна" }, 503);
 
-    if (!claimCollectionSend(collection.id)) return c.json({ error: "Рассылка уже идёт." }, 409);
+    if (!claimCollectionSend(collection.id, db)) return c.json({ error: "Рассылка уже идёт." }, 409);
     try {
       let delivered = 0;
       // «Я перевёл» под письмом: отметиться там же, где прочитал (см. `collectionPaidKeyboard`).
@@ -1204,7 +1204,7 @@ export function createApp(deps: AppDeps): Hono<Env> {
       });
       return c.json({ delivered, intended: preview.recipients.length, round: collection.sendCount + (delivered > 0 ? 1 : 0) });
     } finally {
-      releaseCollectionSend(collection.id);
+      releaseCollectionSend(collection.id, db);
     }
   });
 
@@ -1234,7 +1234,7 @@ export function createApp(deps: AppDeps): Hono<Env> {
 
     // Тот же замок, что у обычной рассылки: два нажатия подряд не должны
     // отправить людям два письма.
-    if (!claimCollectionSend(collection.id)) return c.json({ error: "Рассылка уже идёт." }, 409);
+    if (!claimCollectionSend(collection.id, db)) return c.json({ error: "Рассылка уже идёт." }, 409);
     try {
       // Текст берём из превью: `collectionMessage` на втором раунде уже звучит
       // как «⏰ Напоминаю про сбор», и второй текст был бы вторым источником
@@ -1255,7 +1255,7 @@ export function createApp(deps: AppDeps): Hono<Env> {
       });
       return c.json({ delivered, intended: waiting.length });
     } finally {
-      releaseCollectionSend(collection.id);
+      releaseCollectionSend(collection.id, db);
     }
   });
 
@@ -1597,8 +1597,10 @@ export function createApp(deps: AppDeps): Hono<Env> {
     // мог переписать неделю в другой пресет, оставив команду с обменом на
     // смену, которой больше нет. Снято ДО `updateShift`, в цикле транзакции —
     // так же, как у одиночной правки, письмо должно назвать смену, о которой
-    // договаривались, а не ту, что получилась.
-    const swapsBeforeByShiftId = new Map<number, { request: SwapRequest; payload: SwapAuditPayload }[]>();
+    // Смена, задевшая условия обмена, гасит pending-обмены ВНУТРИ той же
+    // транзакции, до любых `await` Telegram (иначе коллега успевает нажать
+    // «Принять» на уже переписанной смене).
+    const expiredSwapsByShift = new Map<number, { request: SwapRequest; payload: SwapAuditPayload }[]>();
     // Дни, из которых вырезается отсутствие, — по самому отсутствию: отпуск
     // 12–17 с заменённой пятницей режется один раз, а не по разу на день.
     const replacedByAbsence = new Map<number, { row: Shift; days: string[] }>();
@@ -1638,25 +1640,28 @@ export function createApp(deps: AppDeps): Hono<Env> {
           // прочитал человек, и метке больше нечего означать.
           unrecognisedCode: null,
         };
-        // Отсутствие не несёт часов вовсе (`start`/`end` в теле нет), и это НЕ
-        // значит «часы обнулились» — значит «этот путь их не называет», и
-        // старые часы записи остаются как есть (см. `updateShift` ниже). Та же
-        // логика «не назвал — не изменил», что у одиночной `PATCH`.
-        if (tradeFieldsChanged(before, {
+        const changesTrade = tradeFieldsChanged(before, {
           date: finalFields.date,
           endDate: finalFields.endDate,
           start: finalFields.start !== undefined ? finalFields.start : before.start,
           end: finalFields.end !== undefined ? finalFields.end : before.end,
           templateId: finalFields.templateId,
           category: finalFields.category,
-        })) {
-          swapsBeforeByShiftId.set(
-            before.id,
-            listPendingSwapsForShift(db, before.id).map((request) => ({ request, payload: swapAuditPayload(request) })),
-          );
-        }
+          employeeId: finalFields.employeeId !== undefined ? finalFields.employeeId : before.employeeId,
+        });
+        const swapsBefore = changesTrade
+          ? listPendingSwapsForShift(db, before.id).map((request) => ({ request, payload: swapAuditPayload(request) }))
+          : [];
         const after = updateShift(db, before.id, finalFields);
-        if (after) updated.push({ before, after });
+        if (after) {
+          updated.push({ before, after });
+          if (swapsBefore.length > 0) {
+            const expired = new Set(expirePendingSwapsForShift(db, after.id).map((r) => r.id));
+            const kept = swapsBefore.filter((item) => expired.has(item.request.id));
+            for (const { payload } of kept) recordAudit(db, "swap_expired", actorId, payload);
+            if (kept.length > 0) expiredSwapsByShift.set(after.id, kept);
+          }
+        }
       }
     });
 
@@ -1670,8 +1675,8 @@ export function createApp(deps: AppDeps): Hono<Env> {
     }
     for (const { before, after } of updated) {
       notified = noticeBuffer.register({ actorEmployeeId: c.get("auth").employeeId, before, after, now });
-      const swapsBefore = swapsBeforeByShiftId.get(before.id);
-      if (swapsBefore) await finalizeTradeChangingSwaps(after.id, swapsBefore, c.get("auth").employeeId);
+      const expiredSwaps = expiredSwapsByShift.get(after.id);
+      if (expiredSwaps) await notifyExpiredSwaps(expiredSwaps);
     }
 
     // Перезапись и расстановка — разные события: «Расставлено диапазоном» про
@@ -1798,54 +1803,65 @@ export function createApp(deps: AppDeps): Hono<Env> {
     const changesTheTrade = tradeFieldsChanged(existing, {
       ...merged,
       templateId: patch.templateId !== undefined ? patch.templateId : existing.templateId,
+      employeeId: patch.employeeId !== undefined ? patch.employeeId : existing.employeeId,
     });
-    const swapsToExpire = changesTheTrade
-      ? listPendingSwapsForShift(db, id).map((request) => ({ request, payload: swapAuditPayload(request) }))
-      : [];
-
-    // An entry that stops being a sick leave carries no approval state: the columns would sit
-    // on a row whose letters still show live buttons, and switching back would silently make it
-    // pending again. Written in the SAME update, so a late «ОК» already finds nothing to claim.
     const leavesSickLeave = existing.category === "sick_leave" && category !== "sick_leave";
+    const reassignedSickLeave = existing.category === "sick_leave"
+      && patch.employeeId !== undefined
+      && patch.employeeId !== existing.employeeId;
+    const clearsSickApproval = leavesSickLeave || reassignedSickLeave;
     const wasPending = existing.category === "sick_leave" && existing.approvalRequestedAt != null;
-    const entry = updateShift(db, id, {
-      ...(clearsUnread ? { ...patch, unrecognisedCode: null } : patch),
-      ...(leavesSickLeave ? { approvalRequestedAt: null, approvedByEmployeeId: null, approvedDate: null, approvedEndDate: null } : {}),
-    });
-    if (!entry) return c.json({ error: "not_found" }, 404);
+    const actorEmployeeId = c.get("auth").employeeId;
     const approvalDeps = sickApprovalDeps(bot ?? null, db, config);
-    // A fan-out the sick leave started would otherwise outlive the category: a colleague pressing
-    // «Беру» would take the shift of somebody who is no longer sick. The statuses are written in the
-    // same synchronous stretch as the update above (before the first await), the letters go out after.
-    // Not detached: the row stays, so the foreign key is fine and history keeps pointing at it.
-    // The same goes for an approved sick leave that is moved or shortened: the days it no longer covers lose
-    // their fan-out now, with the admin's text. Left to the tick, `voidHandover` would tell the colleagues
-    // «Аня снял(а) больничный», which the worker did not do.
-    const sickSpanChanged = existing.category === "sick_leave" && entry.category === "sick_leave"
-      && (entry.date !== existing.date || entry.endDate !== existing.endDate);
-    const cancelledNow = leavesSickLeave
-      ? cancelHandoversForEntryDb(db, id, [])
-      : sickSpanChanged
-        ? cancelHandoversForEntryDb(db, id, eachDayIso(entry.date, entry.endDate ?? entry.date))
+
+    // Вся работа с БД (обновление записи, гашение передач, сверка заявки на ОК
+    // и истечение обменов) — в одной синхронной транзакции до первого await.
+    const txResult = db.transaction(() => {
+      const swapsBefore = changesTheTrade
+        ? listPendingSwapsForShift(db, id).map((request) => ({ request, payload: swapAuditPayload(request) }))
         : [];
+      const entry = updateShift(db, id, {
+        ...(clearsUnread ? { ...patch, unrecognisedCode: null } : patch),
+        ...(clearsSickApproval ? { approvalRequestedAt: null, approvedByEmployeeId: null, approvedDate: null, approvedEndDate: null } : {}),
+      });
+      if (!entry) return null;
+      const sickSpanChanged = existing.category === "sick_leave" && entry.category === "sick_leave"
+        && (entry.date !== existing.date || entry.endDate !== existing.endDate);
+      const cancelledNow = clearsSickApproval
+        ? cancelHandoversForEntryDb(db, id, [])
+        : sickSpanChanged
+          ? cancelHandoversForEntryDb(db, id, eachDayIso(entry.date, entry.endDate ?? entry.date))
+          : [];
+      const pendingDateEdit = wasPending && !clearsSickApproval && sickSpanChanged
+        ? reconcilePendingDateEditDb(db, existing, entry)
+        : null;
+      let expiredSwaps: { request: SwapRequest; payload: SwapAuditPayload }[] = [];
+      if (swapsBefore.length > 0) {
+        const expired = new Set(expirePendingSwapsForShift(db, id).map((r) => r.id));
+        expiredSwaps = swapsBefore.filter((item) => expired.has(item.request.id));
+        for (const { payload } of expiredSwaps) recordAudit(db, "swap_expired", actorEmployeeId, payload);
+      }
+      recordAudit(db, "entry_updated", actorEmployeeId, { before: entryAuditPayload(db, existing), after: entryAuditPayload(db, entry) });
+      return { entry, cancelledNow, pendingDateEdit, expiredSwaps };
+    });
+    if (!txResult) return c.json({ error: "not_found" }, 404);
+    const { entry, cancelledNow, pendingDateEdit, expiredSwaps } = txResult;
+
     if (wasPending) {
-      if (leavesSickLeave) {
-        // The row is no longer pending (cleared above), so only the letters are left to close.
+      if (clearsSickApproval) {
         await finishApprovalMessages(
           approvalDeps,
           id,
-          `${approvalTextFor(db, existing)}\n\n🗑 Больничного уже нет — запись изменил(а) ${nameOfDb(db, c.get("auth").employeeId) ?? "админ"}`,
+          `${approvalTextFor(db, existing)}\n\n🗑 Больничного уже нет — запись изменил(а) ${nameOfDb(db, actorEmployeeId) ?? "админ"}`,
         );
-      } else if (entry.date !== existing.date || entry.endDate !== existing.endDate) {
-        // Same decision as for the worker's own date edit: redraw, or withdraw an extension.
-        await announcePendingDateEdit(approvalDeps, reconcilePendingDateEditDb(db, existing, entry));
+      } else if (pendingDateEdit) {
+        await announcePendingDateEdit(approvalDeps, pendingDateEdit);
       }
     }
     await notifyCancelledHandovers(approvalDeps, cancelledNow, { byAdmin: true });
-    if (changesTheTrade) await finalizeTradeChangingSwaps(id, swapsToExpire, c.get("auth").employeeId);
-    recordAudit(db, "entry_updated", c.get("auth").employeeId, { before: entryAuditPayload(db, existing), after: entryAuditPayload(db, entry) });
+    if (expiredSwaps.length > 0) await notifyExpiredSwaps(expiredSwaps);
     const notified = noticeBuffer.register({
-      actorEmployeeId: c.get("auth").employeeId, before: existing, after: entry, now: teamNow(config.teamTz),
+      actorEmployeeId, before: existing, after: entry, now: teamNow(config.teamTz),
     });
     return c.json({ entry, notified });
   });
@@ -1887,7 +1903,7 @@ export function createApp(deps: AppDeps): Hono<Env> {
     // Read it before it's gone — the feed has to be able to say what was deleted.
     const existing = getShift(db, id);
     if (!existing) return c.json({ error: "not_found" }, 404);
-    const removal = deleteEntryDb(existing, "🗑 Больничного уже нет — запись удалил админ");
+    const removal = db.transaction(() => deleteEntryDb(existing, "🗑 Больничного уже нет — запись удалил админ"));
     if (!removal.deleted) return c.json({ error: "not_found" }, 404);
     await announceEntryDeleted(existing, removal, c.get("auth").employeeId);
     const notified = noticeBuffer.register({
@@ -2073,26 +2089,10 @@ export function createApp(deps: AppDeps): Hono<Env> {
   const swapAuditPayload = (request: { id: number; fromEmployeeId: number; toEmployeeId: number; fromShiftId: number | null; toShiftId: number | null }) =>
     swapAuditPayloadDb(db, request);
 
-  /**
-   * Смена задела условия сделки — гасит любой обмен, висящий на ней, и
-   * говорит обоим. Общая для `PATCH /api/admin/entries/:id` и `rewrite`-режима
-   * `/api/admin/entries/range`: у обоих путей `swapsBefore` снимается ДО
-   * `updateShift`, чтобы письмо назвало смену, о которой договаривались
-   * («Было: … ↔ …»), а не ту, что получилась после правки.
-   */
-  const finalizeTradeChangingSwaps = async (
-    shiftId: number,
-    swapsBefore: { request: SwapRequest; payload: SwapAuditPayload }[],
-    actorEmployeeId: number,
-  ): Promise<void> => {
-    if (swapsBefore.length === 0) return;
-    const expired = new Set(expirePendingSwapsForShift(db, shiftId).map((r) => r.id));
-    for (const { request, payload } of swapsBefore) {
-      if (!expired.has(request.id)) continue;
-      // Актор — админ, поменявший смену: в обмене никто из двоих ничего не
-      // делал, ровно поэтому сказать надо обоим (то же правило, что у удаления записи).
-      recordAudit(db, "swap_expired", actorEmployeeId, payload);
-      if (!bot) continue;
+  /** Рассылка уведомлений об обменах, уже погашенных внутри транзакции записи. */
+  const notifyExpiredSwaps = async (expiredSwaps: { request: SwapRequest; payload: SwapAuditPayload }[]): Promise<void> => {
+    if (!bot || expiredSwaps.length === 0) return;
+    for (const { request, payload } of expiredSwaps) {
       for (const employeeId of [request.fromEmployeeId, request.toEmployeeId]) {
         const tg = tgOf(employeeId);
         if (tg != null) await notifyUser(bot, tg, swapExpiredText(payload, "shift_changed"));

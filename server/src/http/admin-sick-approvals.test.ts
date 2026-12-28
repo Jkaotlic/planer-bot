@@ -155,6 +155,21 @@ describe("/api/admin/sick-approvals", () => {
     expect(getShift(db, id)!.approvalRequestedAt).toBeNull();
   });
 
+  it("reassigning employeeId on a pending sick leave closes its approval request and clears approval columns", async () => {
+    const { db, app, igorToken, markToken, id, edits } = await scene();
+    const other = createEmployee(db, { displayName: "Петя", inviteToken: "inv-petya" });
+
+    const res = await app.request(new Request(`http://x/api/admin/entries/${id}`, authed(igorToken, { employeeId: other.id }, "PATCH")));
+    expect(res.status).toBe(200);
+
+    const row = getShift(db, id)!;
+    expect([row.employeeId, row.approvalRequestedAt, row.approvedByEmployeeId, row.approvedDate]).toEqual([other.id, null, null, null]);
+    expect(edits.map((e) => e.chat).sort()).toEqual([402, 403]);
+    expect(edits.every((e) => e.text.includes("Больничного уже нет"))).toBe(true);
+    const late = await app.request(new Request(`http://x/api/admin/sick-approvals/${id}/approve`, authed(markToken, {})));
+    expect(late.status).toBe(409);
+  });
+
   describe("an admin editing the dates of a pending EXTENSION", () => {
     /** Аня's approved day(1)–day(2) stretched by her to day(3): pending, snapshot day(1)–day(2). */
     async function extensionScene() {

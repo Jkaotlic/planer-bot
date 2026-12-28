@@ -147,6 +147,9 @@ export function createCustomCollection(db: Db, input: NewCustomCollection): Coll
  * links get regenerated and weddings get moved.
  */
 export function updateCollection(db: Db, id: number, patch: CollectionPatch): UpdateResult {
+  if (isCollectionSending(db, id)) {
+    return { ok: false, error: "Сбор прямо сейчас рассылается — подожди." };
+  }
   const current = getCollection(db, id);
   if (!current) return { ok: false, error: "not_found" };
 
@@ -209,6 +212,9 @@ export function setCollectionClosed(db: Db, id: number, closed: boolean, when: D
  * pass recreate the same row.
  */
 export function deleteCollection(db: Db, id: number): { ok: true } | { ok: false; error: string } {
+  if (isCollectionSending(db, id)) {
+    return { ok: false, error: "Сбор прямо сейчас рассылается — подожди." };
+  }
   const current = getCollection(db, id);
   if (!current) return { ok: false, error: "not_found" };
   if (current.kind === "birthday") return { ok: false, error: "Сбор на день рождения не удаляется." };
@@ -216,8 +222,10 @@ export function deleteCollection(db: Db, id: number): { ok: true } | { ok: false
   // Осиротевшая отметка — это строка со ссылкой в пустоту, то есть сломанный
   // внешний ключ. Через `payment-repo`, а не через `payment-service`: сервис
   // импортирует отсюда `collectionAudience`, и обратный импорт замкнул бы круг.
-  removeMarksOf(db, id);
-  db.delete(collections).where(eq(collections.id, id)).run();
+  db.transaction(() => {
+    removeMarksOf(db, id);
+    db.delete(collections).where(eq(collections.id, id)).run();
+  });
   return { ok: true };
 }
 
@@ -474,14 +482,33 @@ export function collectionsForWorker(db: Db, today: string, employeeId: number):
  * между `has` и `add` ничего выполниться не может, и второй претендент всегда
  * видит сбор занятым.
  */
-const sending = new Set<number>();
+// По экземпляру базы, чтобы параллельные тесты не делили замок, с запасным
+// множеством для старых вызовов без `db`.
+const sendingGlobal = new Set<number>();
+const sendingByDb = new WeakMap<Db, Set<number>>();
 
-export function claimCollectionSend(id: number): boolean {
-  if (sending.has(id)) return false;
-  sending.add(id);
+function sendingSet(db?: Db): Set<number> {
+  if (!db) return sendingGlobal;
+  let set = sendingByDb.get(db);
+  if (!set) {
+    set = new Set<number>();
+    sendingByDb.set(db, set);
+  }
+  return set;
+}
+
+export function isCollectionSending(db: Db, id: number): boolean {
+  return sendingByDb.get(db)?.has(id) === true || sendingGlobal.has(id);
+}
+
+export function claimCollectionSend(id: number, db?: Db): boolean {
+  if (db && sendingGlobal.has(id)) return false;
+  const set = sendingSet(db);
+  if (set.has(id)) return false;
+  set.add(id);
   return true;
 }
 
-export function releaseCollectionSend(id: number): void {
-  sending.delete(id);
+export function releaseCollectionSend(id: number, db?: Db): void {
+  sendingSet(db).delete(id);
 }

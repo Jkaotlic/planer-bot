@@ -1,6 +1,6 @@
 import { and, asc, eq, notInArray } from "drizzle-orm";
 import type { Db } from "../db/client";
-import { checklists, checklistTemplates, type Checklist } from "../db/schema";
+import { checklists, checklistItems, checklistTemplates, type Checklist } from "../db/schema";
 
 /**
  * Чек-листы как сущности: у каждого своё имя, своя инструкция и свои пункты.
@@ -59,9 +59,13 @@ export function updateChecklist(
  * `checklistId`.
  */
 export function deleteChecklist(db: Db, id: number): void {
-  db.transaction(() => {
-    db.delete(checklistTemplates).where(eq(checklistTemplates.checklistId, id)).run();
-    db.delete(checklists).where(eq(checklists.id, id)).run();
+  db.transaction((tx) => {
+    // Сначала отвязываем пункты: `checklist_items.checklist_id` ссылается на
+    // `checklists(id)` без `ON DELETE SET NULL`, поэтому удаление непустого
+    // списка падало по FK. Отметки продолжают ссылаться на эти пункты.
+    tx.update(checklistItems).set({ checklistId: null }).where(eq(checklistItems.checklistId, id)).run();
+    tx.delete(checklistTemplates).where(eq(checklistTemplates.checklistId, id)).run();
+    tx.delete(checklists).where(eq(checklists.id, id)).run();
   });
 }
 

@@ -63,6 +63,51 @@ describe("индексы под горячие чтения", () => {
       sql: "select * from vacant_slots where date >= '2026-08-01'",
       index: "vacant_slot_date",
     },
+    {
+      what: "живые передачи (тик каждые пять минут)",
+      sql: "select * from handovers where status in ('offered', 'fanned')",
+      index: "handover_status",
+    },
+    {
+      what: "передачи по смене (удаление смены)",
+      sql: "select * from handovers where shift_id = 1",
+      index: "handover_shift",
+    },
+    {
+      what: "передачи по больничному (удаление/правка больничного)",
+      sql: "select * from handovers where sick_entry_id = 1",
+      index: "handover_sick_entry",
+    },
+    {
+      what: "назначения выходного по смене",
+      sql: "select * from weekend_assignments where shift_id = 1",
+      index: "weekend_assignment_shift",
+    },
+    {
+      what: "назначения выходного по сотруднику (bootstrap)",
+      sql: "select * from weekend_assignments where employee_id = 1",
+      index: "weekend_assignment_employee",
+    },
+    {
+      what: "опросы сотрудника",
+      sql: "select * from poll_recipients where employee_id = 1",
+      index: "poll_recipient_employee",
+    },
+    {
+      what: "заказы сотрудника",
+      sql: "select * from food_order_recipients where employee_id = 1",
+      index: "food_order_recipient_employee",
+    },
+    {
+      what: "пункты чек-листа",
+      sql: "select * from checklist_items where checklist_id = 1",
+      index: "checklist_item_checklist",
+    },
+    {
+      what: "блюда места",
+      sql: "select * from food_menu_items where place_id = 1",
+      index: "food_menu_item_place",
+    },
   ];
 
   for (const { what, sql, index } of cases) {

@@ -394,7 +394,7 @@ export async function approveSickLeave(
   // A shift with nobody free is escalated inside `startHandovers` («fanned» at once);
   // only an «offered» one is a draft the worker can still act on.
   const hasDrafts = made.some((handover) => handover.status === "offered");
-  if (owner?.telegramUserId != null && deps.bot) {
+  if (owner?.isActive && owner.telegramUserId != null && deps.bot) {
     await notifyUser(
       deps.bot,
       owner.telegramUserId,
@@ -462,7 +462,10 @@ export async function rejectSickLeave(
   await editApprovalMessages(deps, messages, `${letter}\n\n❌ Отклонил(а) ${adminName}`);
   await notifyCancelledHandovers(deps, cancelled, { byAdmin: true });
   if (claimed.employeeId != null) {
-    await deps.messenger.plain(claimed.employeeId, sickRejectedWorkerText(claimed, adminName, extension, takenAway));
+    const owner = getEmployeeById(db, claimed.employeeId);
+    if (owner?.isActive) {
+      await deps.messenger.plain(claimed.employeeId, sickRejectedWorkerText(claimed, adminName, extension, takenAway));
+    }
   }
   return { ok: true, adminName };
 }

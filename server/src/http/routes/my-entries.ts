@@ -16,9 +16,10 @@ import {
 } from "@planer/shared";
 import type { Config } from "../../config";
 import type { Db } from "../../db/client";
-import { createShift, getShift, updateShift, deleteShift } from "../../repo/shifts";
+import { createShift, getShift, updateShift, deleteShift, expirePendingSwapsForShift } from "../../repo/shifts";
 import { getEmployeeById } from "../../repo/employees";
 import { listPendingSwapsForShift } from "../../repo/swaps";
+import type { SwapRequest } from "../../db/schema";
 import { recordAudit } from "../../repo/audit";
 import { teamNow } from "../../util/team-time";
 import { entryAuditPayload, nameOf, swapAuditPayload } from "../../util/message-lines";
@@ -31,7 +32,6 @@ import {
   selfEntryDeletedText,
 } from "../../schedule/self-entry-notice";
 import {
-  cancelHandoversForEntry,
   cancelHandoversForEntryDb,
   detachHandoversFromEntry,
   notifyCancelledHandovers,
@@ -117,6 +117,11 @@ function rowFor(body: SelfEntryBody) {
       endDate: null,
       start: body.start,
       end: body.end,
+      // Пресет и метка нечитанной клетки сбрасываются: админ, поправивший свою
+      // смену через «Мои записи», задал новые часы вручную, и старый шаблон
+      // иначе оставил бы прежнее имя в сетке и выгрузке.
+      templateId: null,
+      unrecognisedCode: null,
       title: null,
       location: body.location ?? null,
     };
@@ -256,10 +261,23 @@ export function createMyEntryRoutes(deps: { db: Db; config: Config; bot?: Bot })
     const approval = approvalDeps();
     const change = db.transaction(() => {
       const before = entryAuditPayload(db, existing);
+      const tradeChanged =
+        existing.category === "shift" &&
+        body.category === "shift" &&
+        (existing.date !== body.date || existing.start !== body.start || existing.end !== body.end);
+      const swapsBefore = tradeChanged
+        ? listPendingSwapsForShift(db, existing.id).map((request) => ({ request, payload: swapAuditPayload(db, request) }))
+        : [];
       const updated = updateShift(db, existing.id, rowFor(body));
       if (!updated) return null;
+      const expiredSwaps = tradeChanged ? expirePendingSwapsForShift(db, existing.id) : [];
+      const expiredIds = new Set(expiredSwaps.map((r) => r.id));
+      const expiredList = swapsBefore.filter((item) => expiredIds.has(item.request.id));
+      for (const { payload } of expiredList) recordAudit(db, "swap_expired", employeeId, payload);
       recordAudit(db, "self_entry_updated", employeeId, { before, after: entryAuditPayload(db, updated) });
-      if (updated.category !== "sick_leave") return { updated, cancelled: [], pendingEdit: null, requested: null };
+      if (updated.category !== "sick_leave") {
+        return { updated, cancelled: [], pendingEdit: null, requested: null, expiredList };
+      }
 
       // Сохраняем новые даты, отменяем передачи выпавших дней и меняем запрос
       // на ОК до отправки сообщений. Иначе отказ админа успевал вернуть дни,
@@ -272,10 +290,18 @@ export function createMyEntryRoutes(deps: { db: Db; config: Config; bot?: Bot })
       const requested = !wasPending && extended && !me.isAdmin
         ? requestApprovalDb(approval, updated, sickSpanIntersection(existing, updated))
         : null;
-      return { updated, cancelled, pendingEdit, requested };
+      return { updated, cancelled, pendingEdit, requested, expiredList };
     });
     if (!change) return c.json({ error: "not_found" }, 404);
-    const { updated, cancelled, pendingEdit, requested } = change;
+    const { updated, cancelled, pendingEdit, requested, expiredList } = change;
+    if (bot) {
+      for (const { request, payload } of expiredList) {
+        for (const side of [request.fromEmployeeId, request.toEmployeeId]) {
+          const tg = getEmployeeById(db, side)?.telegramUserId ?? null;
+          if (tg != null) await notifyUser(bot, tg, swapExpiredText(payload, "shift_changed"));
+        }
+      }
+    }
     await notifyCancelledHandovers(handoverDeps(), cancelled);
 
     // Set when a withdrawn extension also shortened the approved span: the admins' letter is
@@ -347,34 +373,40 @@ export function createMyEntryRoutes(deps: { db: Db; config: Config; bot?: Bot })
     // A pending request: the whole database part (leave «pending», cancel and detach hand-overs, and
     // below the delete itself) runs before the first await, like a reject's. Letters are edited from
     // the snapshot afterwards, so a restart cannot strand a half-deleted row.
-    const closing = wasPending
-      ? takeRequestOutOfPending(
-          db,
-          existing,
-          `🗑 Больничного уже нет — ${nameOf(db, employeeId) ?? "работник"} снял(а) сам(а)`,
-        )
-      : null;
-    let cancelledNow: CancelledHandover[] = [];
-    if (closing) {
-      cancelledNow = cancelHandoversForEntryDb(db, existing.id, []);
-      detachHandoversFromEntry(db, existing.id);
-    } else if (existing.category === "sick_leave") {
-      await cancelHandoversForEntry(handoverDeps(), existing.id, []);
-      // Затем отвязать: `sickEntryId` — внешний ключ, и `deleteShift` без этого
-      // отвечает `invalid_reference`. Строки передач остаются как история.
-      detachHandoversFromEntry(db, existing.id);
-    }
-
-    const linesBefore = new Map(listPendingSwapsForShift(db, existing.id).map((r) => [r.id, swapAuditPayload(db, r)]));
-    const { deleted, expiredSwaps } = deleteShift(db, existing.id);
-    if (!deleted) return c.json({ error: "not_found" }, 404);
-    recordAudit(db, "self_entry_deleted", employeeId, entryAuditPayload(db, existing));
+    // Вся работа с БД — в одной транзакции до первого await (в том числе для
+    // уже одобренного больничного): сбой во время рассылки в Telegram не оставит
+    // в базе больничный, о снятии которого коллеги уже получили письмо.
+    const removal = db.transaction(() => {
+      const closing = wasPending
+        ? takeRequestOutOfPending(
+            db,
+            existing,
+            `🗑 Больничного уже нет — ${nameOf(db, employeeId) ?? "работник"} снял(а) сам(а)`,
+          )
+        : null;
+      let cancelledNow: CancelledHandover[] = [];
+      if (existing.category === "sick_leave") {
+        cancelledNow = cancelHandoversForEntryDb(db, existing.id, []);
+        // Затем отвязать: `sickEntryId` — внешний ключ, и `deleteShift` без этого
+        // отвечает `invalid_reference`. Строки передач остаются как история.
+        detachHandoversFromEntry(db, existing.id);
+      }
+      const linesBefore = new Map(listPendingSwapsForShift(db, existing.id).map((r) => [r.id, swapAuditPayload(db, r)]));
+      const { deleted, expiredSwaps } = deleteShift(db, existing.id);
+      if (!deleted) return null;
+      recordAudit(db, "self_entry_deleted", employeeId, entryAuditPayload(db, existing));
+      for (const request of expiredSwaps) {
+        recordAudit(db, "swap_expired", employeeId, linesBefore.get(request.id) ?? swapAuditPayload(db, request));
+      }
+      return { closing, cancelledNow, linesBefore, expiredSwaps };
+    });
+    if (!removal) return c.json({ error: "not_found" }, 404);
+    const { closing, cancelledNow, linesBefore, expiredSwaps } = removal;
     if (closing) await editClosedRequest(approvalDeps(), closing);
     await notifyCancelledHandovers(handoverDeps(), cancelledNow);
 
-    for (const request of expiredSwaps) {
+    for (const request of expiredSwaps as SwapRequest[]) {
       const payload = linesBefore.get(request.id) ?? swapAuditPayload(db, request);
-      recordAudit(db, "swap_expired", employeeId, payload);
       if (!bot) continue;
       for (const side of [request.fromEmployeeId, request.toEmployeeId]) {
         const tg = getEmployeeById(db, side)?.telegramUserId ?? null;

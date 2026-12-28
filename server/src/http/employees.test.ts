@@ -382,6 +382,62 @@ describe("archive / restore employee endpoints", () => {
     expect(getEmployeeById(db, w.id)?.isActive).toBe(false);
     expect(getEmployeeById(db, admin.id)?.isActive).toBe(true); // the remaining admin is untouched
   });
+
+  it("повторная архивация уже архивного админа не падает с last_admin и не дублирует аудит", async () => {
+    const db = makeTestDb();
+    const app = createApp({ db, config });
+    const adminToken = await tokenFor(app, 111);
+    const w = worker(db, "Игорь", 334);
+    await app.request(`/api/admin/employees/${w.id}/role`, authedJson(adminToken, { isAdmin: true }));
+    expect((await app.request(`/api/admin/employees/${w.id}/archive`, authedJson(adminToken, {}))).status).toBe(200);
+    const before = listRecentAudit(db, 100).filter((r) => r.type === "employee_archived").length;
+
+    const second = await app.request(`/api/admin/employees/${w.id}/archive`, authedJson(adminToken, {}));
+    expect(second.status).toBe(400);
+    expect((await second.json()).error).not.toBe("last_admin");
+    expect(listRecentAudit(db, 100).filter((r) => r.type === "employee_archived")).toHaveLength(before);
+  });
+
+  it("архивация закрывает идущий больничный, ждущий ОК", async () => {
+    const db = makeTestDb();
+    const app = createApp({ db, config });
+    const adminToken = await tokenFor(app, 111);
+    const w = worker(db, "Игорь", 335);
+    const sick = createShift(db, {
+      employeeId: w.id,
+      date: daysFromNow(-1),
+      endDate: daysFromNow(2),
+      category: "sick_leave",
+      approvalRequestedAt: new Date(),
+    });
+
+    const res = await app.request(`/api/admin/employees/${w.id}/archive`, authedJson(adminToken, {}));
+    expect(res.status).toBe(200);
+    expect(getShift(db, sick.id)?.approvalRequestedAt).toBeNull();
+  });
+
+  it("PATCH /api/admin/employees/:id не шлёт уведомление об обменах архивному сотруднику", async () => {
+    const db = makeTestDb();
+    const sent: { chat_id: number; text: string }[] = [];
+    const bot = stubBotInfo(new Bot("12345:tok"), { id: 1, first_name: "P", username: "p_bot" });
+    bot.api.config.use((_prev, method, payload) => {
+      if (method === "sendMessage") sent.push(payload as { chat_id: number; text: string });
+      return { ok: true, result: { message_id: 1 } } as never;
+    });
+    const app = createApp({ db, config, bot });
+    const adminToken = await tokenFor(app, 111);
+    const w = worker(db, "Игорь", 336);
+    await app.request(`/api/admin/employees/${w.id}/archive`, authedJson(adminToken, {}));
+    sent.length = 0;
+
+    const res = await app.request(`/api/admin/employees/${w.id}`, {
+      method: "PATCH",
+      headers: { Authorization: `Bearer ${adminToken}`, "content-type": "application/json" },
+      body: JSON.stringify({ excludedFromSwaps: true }),
+    });
+    expect(res.status).toBe(200);
+    expect(sent.filter((m) => m.chat_id === 336)).toHaveLength(0);
+  });
 });
 
 describe("GET /api/admin/events", () => {

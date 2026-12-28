@@ -750,4 +750,74 @@ describe("предложение обмена: дошло ли", () => {
     const res = await app.request("/api/swaps", authed(anya.token, { fromShiftId: sa.id, toShiftId: sb.id }));
     expect((await res.json()).notified).toBe(false);
   });
+
+  it("смена владельца смены (employeeId) в PATCH /api/admin/entries/:id гасит висящий обмен и уведомляет обе стороны", async () => {
+    const db = makeTestDb();
+    const { bot, sent } = testBot();
+    const app = createApp({ db, config, bot });
+    createAdminEmployee(db, { telegramUserId: 111, tgUsername: "boss", displayName: "Босс" });
+    const adminToken = (await (await app.request(new Request("http://x/api/auth", {
+      method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ initData: initDataFor(111) }),
+    }))).json()).token as string;
+    const anya = await worker(db, app, "Аня", 311);
+    const igor = await worker(db, app, "Игорь", 312);
+    const mark = await worker(db, app, "Марк", 313);
+    const day = daysFromNow(2);
+    const sa = createShift(db, { date: day, start: "08:00", end: "17:00", employeeId: anya.w.id });
+    const sb = createShift(db, { date: day, start: "11:00", end: "20:00", employeeId: igor.w.id });
+    const reqId = ((await (await app.request("/api/swaps", authed(anya.token, { fromShiftId: sa.id, toShiftId: sb.id }))).json()) as { request: { id: number } }).request.id;
+    sent.length = 0;
+
+    const res = await app.request(`/api/admin/entries/${sb.id}`, {
+      method: "PATCH",
+      headers: { Authorization: `Bearer ${adminToken}`, "content-type": "application/json" },
+      body: JSON.stringify({ employeeId: mark.w.id }),
+    });
+    expect(res.status).toBe(200);
+    const list = await app.request("/api/swaps", { headers: { Authorization: `Bearer ${anya.token}` } });
+    const rows = (await list.json()).swaps as { id: number; status: string }[];
+    expect(rows.find((r) => r.id === reqId)?.status).toBe("expired");
+    for (const chat of [311, 312]) {
+      expect(sent.filter((s) => s.chat_id === chat).map((s) => s.text).join("\n")).toContain("Обмен неактуален");
+    }
+  });
+
+  it("обмен уже expired внутри транзакции PATCH до начала await Telegram — параллельный acceptSwap получает not_pending", async () => {
+    const db = makeTestDb();
+    let seenStatus: string | undefined;
+    let igorId = 0;
+    const { bot } = testBot();
+    const app = createApp({ db, config, bot });
+    createAdminEmployee(db, { telegramUserId: 111, tgUsername: "boss", displayName: "Босс" });
+    const adminToken = (await (await app.request(new Request("http://x/api/auth", {
+      method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ initData: initDataFor(111) }),
+    }))).json()).token as string;
+    const anya = await worker(db, app, "Аня", 321);
+    const igor = await worker(db, app, "Игорь", 322);
+    igorId = igor.w.id;
+    const day = daysFromNow(2);
+    const sa = createShift(db, { date: day, start: "08:00", end: "17:00", employeeId: anya.w.id });
+    const sb = createShift(db, { date: day, start: "11:00", end: "20:00", employeeId: igorId });
+    const reqId = ((await (await app.request("/api/swaps", authed(anya.token, { fromShiftId: sa.id, toShiftId: sb.id }))).json()) as { request: { id: number } }).request.id;
+
+    // Вклиниваемся прямо в первый вызов sendMessage при правке смены.
+    const orig = bot.api.sendMessage.bind(bot.api);
+    let checked = false;
+    (bot.api as { sendMessage: unknown }).sendMessage = async (...args: Parameters<typeof orig>) => {
+      if (!checked) {
+        checked = true;
+        const rows = (await (await app.request("/api/swaps", { headers: { Authorization: `Bearer ${anya.token}` } })).json()).swaps as { id: number; status: string }[];
+        seenStatus = rows.find((r) => r.id === reqId)?.status;
+      }
+      return orig(...args);
+    };
+
+    const res = await app.request(`/api/admin/entries/${sb.id}`, {
+      method: "PATCH",
+      headers: { Authorization: `Bearer ${adminToken}`, "content-type": "application/json" },
+      body: JSON.stringify({ start: "12:00" }),
+    });
+    expect(res.status).toBe(200);
+    expect(seenStatus).toBe("expired");
+  });
 });

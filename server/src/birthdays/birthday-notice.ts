@@ -182,7 +182,7 @@ export async function runBirthdayNoticeTick(
       continue;
     }
 
-    if (!claimCollectionSend(round.id)) {
+    if (!claimCollectionSend(round.id, db)) {
       // Замок занят — рассылает кто-то прямо сейчас, а мы даже не пробовали, и
       // отметку о попытке надо снять. С ней `roundsToAutoSend` не вернёт раунд
       // никогда: ни письма команде, ни письма админам — молчащий тупик, ровно
@@ -227,7 +227,7 @@ export async function runBirthdayNoticeTick(
       if (delivered === 0 && adminsTold === 0) clearAutoSent(db, round.id);
       sent += delivered;
     } finally {
-      releaseCollectionSend(round.id);
+      releaseCollectionSend(round.id, db);
     }
   }
 

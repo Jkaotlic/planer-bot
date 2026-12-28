@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { makeTestDb } from "../db/testdb";
-import { createChecklistItem, activeChecklistItems } from "./checklist";
+import { createChecklistItem, activeChecklistItems, setMark, listMarksFor } from "./checklist";
+import { createEmployee } from "./employees";
 import { listActiveTemplates } from "./templates";
 import {
   checklistIdsByTemplate,
@@ -99,5 +100,18 @@ describe("checklists", () => {
     deleteChecklist(db, doomed.id);
     expect(listChecklists(db).map((l) => l.id)).toEqual([kept.id]);
     expect(checklistIdsByTemplate(db).get(template.id)).toEqual([kept.id]);
+  });
+
+  it("удаление непустого чек-листа не падает по FK, отвязывает пункты и сохраняет отметки", () => {
+    const db = makeTestDb();
+    const doomed = createChecklist(db, "С пунктами");
+    const item = createChecklistItem(db, doomed.id, "Проверить дверь");
+    const emp = createEmployee(db, { displayName: "Аня", inviteToken: "inv-ckl-del" });
+    setMark(db, { date: "2026-12-28", employeeId: emp.id, itemId: item.id, done: true });
+
+    expect(() => deleteChecklist(db, doomed.id)).not.toThrow();
+    expect(getChecklist(db, doomed.id)).toBeUndefined();
+    expect(activeChecklistItems(db, doomed.id)).toEqual([]);
+    expect(listMarksFor(db, "2026-12-28", emp.id).map((m) => m.itemId)).toEqual([item.id]);
   });
 });

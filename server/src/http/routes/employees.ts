@@ -194,11 +194,12 @@ export function createEmployeesRoutes(deps: { db: Db; config: Config; bot?: Bot 
       const clash = findActiveByDisplayName(db, body.displayName as string, id);
       if (clash) return c.json({ error: nameTakenError(clash.displayName) }, 409);
     }
-    if (hasName) employee = renameEmployee(db, id, (body.displayName as string).trim()) ?? employee;
-    if (hasBirthday) employee = setBirthDate(db, id, body.birthDate as string | null) ?? employee;
-    if (preferred?.ok) employee = setPreferredName(db, id, preferred.value) ?? employee;
-
     if (hasName || hasBirthday || hasPreferred) {
+      db.transaction((tx) => {
+        if (hasName) employee = renameEmployee(tx, id, (body.displayName as string).trim()) ?? employee;
+        if (hasBirthday) employee = setBirthDate(tx, id, body.birthDate as string | null) ?? employee;
+        if (preferred?.ok) employee = setPreferredName(tx, id, preferred.value) ?? employee;
+      });
       recordAudit(db, "employee_updated", c.get("auth").employeeId, {
         employeeId: id,
         before: beforeEdit,
@@ -286,7 +287,7 @@ export function createEmployeesRoutes(deps: { db: Db; config: Config; bot?: Bot 
       // Уведомление идёт по факту смены ДОСТУПА к обменам (`swapAccessChanged`),
       // а не по одной лишь галочке — иначе выдача роли гасила бы заявки молча,
       // и «тебе закрыли обмены» узнавали бы только по журналу задним числом.
-      if (swapAccessChanged) {
+      if (swapAccessChanged && employee.isActive) {
         const others = listActive(db).filter((e) => e.id !== id);
         const notices = buildExclusionNotices({
           excluded: !couldSwapAfter,
@@ -333,6 +334,9 @@ export function createEmployeesRoutes(deps: { db: Db; config: Config; bot?: Bot 
     const id = Number(c.req.param("id"));
     const target = getEmployeeById(db, id);
     if (!target) return c.json({ error: "not_found" }, 404);
+    if (!target.isActive) {
+      return c.json({ error: `«${target.displayName}» уже в архиве` }, 400);
+    }
     if (target.isAdmin && countActiveAdmins(db) <= 1) {
       return c.json({ error: "last_admin" }, 400);
     }
@@ -374,7 +378,16 @@ export function createEmployeesRoutes(deps: { db: Db; config: Config; bot?: Bot 
       //    прошлом, и укорачивать его без решения админа незачем.
       let removedAbsences = 0;
       for (const entry of listShiftsByEmployee(db, id)) {
-        if (!isAbsence(entry.category) || entry.date < today) continue;
+        if (!isAbsence(entry.category)) continue;
+        // Идущий больничный не удаляем, но если он всё ещё ждёт «ОК» — снимаем
+        // заявку, иначе админам продолжат приходить напоминания и живые кнопки.
+        if (entry.date < today) {
+          if (entry.category === "sick_leave" && entry.approvalRequestedAt != null) {
+            const closed = takeRequestOutOfPending(db, entry, "🗑 Больничного уже нет — сотрудника убрали в архив");
+            if (closed) closedRequests.push(closed);
+          }
+          continue;
+        }
         if (entry.category === "sick_leave") {
           const closed = takeRequestOutOfPending(db, entry, "🗑 Больничного уже нет — сотрудника убрали в архив");
           if (closed) closedRequests.push(closed);
