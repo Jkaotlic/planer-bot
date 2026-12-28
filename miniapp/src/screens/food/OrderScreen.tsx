@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { Input } from "@telegram-apps/telegram-ui";
 import {
-  FOOD_CASH_MARK, FOOD_PAID_MARKED, FOOD_QTY_MAX, FOOD_UNMARK_QUESTION, cancelOrderQuestion, closeOrderQuestion, formatMoney, itemLines, menuItemLabel, orderDishLines, myOrderPayment,
+  FOOD_CASH_MARK, FOOD_PAID_MARKED, FOOD_QTY_MAX, FOOD_TEXT_MAX, FOOD_UNMARK_QUESTION, cancelOrderQuestion, closeOrderQuestion, formatMoney, itemLines, menuItemLabel, orderDishLines, myOrderPayment,
   myOrderEmptyText, orderHeadline, orderPersonBlock, orderStatusLabel, payHintLine, priceDigits, remindResultText,
 } from "@planer/shared";
 import { apiClient, type OrderView } from "../../api/client";
@@ -167,7 +167,7 @@ export function OrderScreen({ orderId, onBack }: { orderId: number; onBack(): vo
             <div style={{ fontWeight: 600 }}>Своё блюдо</div>
             <div style={{ display: "flex", gap: 6, alignItems: "flex-end" }}>
               <div style={{ flex: 1, minWidth: 0 }}>
-                <Input name="custom-name" placeholder="Что" value={customName} onChange={(e) => setCustomName(e.target.value)} disabled={busy} />
+                <Input name="custom-name" placeholder="Что" maxLength={FOOD_TEXT_MAX} value={customName} onChange={(e) => setCustomName(e.target.value)} disabled={busy} />
               </div>
               <div style={{ width: 90, flex: "none" }}>
                 <Input name="custom-price" placeholder="₽" inputMode="numeric" value={customPrice}

@@ -49,6 +49,17 @@ describe("транспорт", () => {
     await t.get("/api/templates");
     expect(fetchImpl.mock.calls[0]![1].headers.Authorization).toBe("Bearer abc");
   });
+
+  it("на не-JSON ответе возвращает русскую строку, а при 401/403 использует authExpiredMessage", async () => {
+    const badJson = vi.fn().mockResolvedValue(new Response("<html>502</html>", { status: 502 }));
+    const t = createTransport({ baseUrl: "", tokenSource: source(), fetchImpl: badJson, authExpiredMessage: "Переоткрой мини-апп" });
+    await expect(t.get("/api/templates")).rejects.toThrow("Не удалось выполнить запрос: сервер ответил 502.");
+
+    const expired = vi.fn().mockResolvedValue(new Response("{}", { status: 403 }));
+    await expect(
+      createTransport({ baseUrl: "", tokenSource: source(), fetchImpl: expired, authExpiredMessage: "Переоткрой мини-апп" }).get("/api/templates"),
+    ).rejects.toThrow("Переоткрой мини-апп");
+  });
 });
 
 it("берёт глобальный fetch на каждый запрос, а не защёлкивает при создании", async () => {

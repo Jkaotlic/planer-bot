@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { EMPLOYEE_NAME_MAX, filterPeople, formatBlockedSince, MONTH_NAMES, parseBirthDate, restrictionsSummary, toBirthDate } from "@planer/shared";
+import { EMPLOYEE_NAME_MAX, PREFERRED_NAME_MAX, filterPeople, formatBlockedSince, MONTH_NAMES, parseBirthDate, restrictionsSummary, toBirthDate } from "@planer/shared";
 import { ConfirmButton } from "../../components/ConfirmButton";
 import { Avatar, Input, Placeholder, Spinner } from "@telegram-apps/telegram-ui";
 import { apiClient, type CreateEmployeeResult, type Employee } from "../../api/client";
@@ -154,15 +154,17 @@ export function AdminEmployeesScreen({ teamTz }: { teamTz?: string }) {
     }
   }
 
-  async function handleAdd(name: string) {
+  async function handleAdd(name: string): Promise<boolean> {
     setAdding(true);
     setError(null);
     try {
       const result = await apiClient.createEmployee(name);
       await reload();
       setInvite(result);
+      return true;
     } catch (err) {
       setError(err instanceof Error ? err.message : "Не удалось создать работника");
+      return false;
     } finally {
       setAdding(false);
     }
@@ -370,6 +372,7 @@ export function EmployeeRow({
       <Card>
         <Input
           header="Обращение"
+          maxLength={PREFERRED_NAME_MAX}
           placeholder={employee.address}
           value={addressDraft}
           disabled={busy}
@@ -454,6 +457,7 @@ export function EmployeeRow({
                 <StatusPill tone="bad">🚫 заблокировал бота с {formatBlockedSince(employee.botBlockedAt, teamTz)}</StatusPill>
               )}
               {employee.isAdmin && <StatusPill tone="need">админ</StatusPill>}
+              {employee.isObserver && <StatusPill tone="wait">наблюдатель</StatusPill>}
             </div>
           </div>
         </div>
@@ -605,14 +609,15 @@ function RowInviteLink({ invite }: { invite: { inviteToken: string; inviteLink: 
   );
 }
 
-function AddEmployeeForm({ busy, onAdd }: { busy: boolean; onAdd: (name: string) => void }) {
+function AddEmployeeForm({ busy, onAdd }: { busy: boolean; onAdd: (name: string) => Promise<boolean> }) {
   const [name, setName] = useState("");
 
   function submit() {
     const trimmed = name.trim();
     if (!trimmed || busy) return;
-    onAdd(trimmed);
-    setName("");
+    void onAdd(trimmed).then((ok) => {
+      if (ok) setName("");
+    });
   }
 
   return (

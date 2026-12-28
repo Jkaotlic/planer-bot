@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Input } from "@telegram-apps/telegram-ui";
-import { FOOD_MENU_FULL_HINT, FOOD_MENU_MAX, placeMenuFromRows, placeRowsFromMenu, priceDigits, type PlaceEditorRow } from "@planer/shared";
+import { FOOD_MENU_FULL_HINT, FOOD_MENU_MAX, FOOD_TEXT_MAX, placeMenuFromRows, placeRowsFromMenu, priceDigits, type PlaceEditorRow } from "@planer/shared";
 import { apiClient, type PlaceView } from "../../api/client";
 import { ActionButton } from "../../ui";
 
@@ -38,7 +38,7 @@ export function PlaceEditor({ place, onSaved, onCancel }: { place: PlaceView | n
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 10, padding: "16px var(--app-gutter) calc(24px + var(--app-inset-bottom))" }}>
       <h1 className="ui-screen__title">{place ? "Место" : "Новое место"}</h1>
-      <Input header="Название" name="place-name" value={name} onChange={(e) => setName(e.target.value)} disabled={busy} />
+      <Input header="Название" name="place-name" maxLength={FOOD_TEXT_MAX} value={name} onChange={(e) => setName(e.target.value)} disabled={busy} />
       {rows.map((r, i) => (
         // Ширина фиксируется на ОБЁРТКЕ, а не на самом `Input`: `style`,
         // переданный `Input`, ложится на внутренний `<input>`, а не на его
@@ -48,7 +48,7 @@ export function PlaceEditor({ place, onSaved, onCancel }: { place: PlaceView | n
         <div key={r.id ?? `new-${i}`} data-testid="dish-row" className="food-dish-row" style={{ display: "flex", flexDirection: "column", gap: 4 }}>
           <div style={{ display: "flex", gap: 6, alignItems: "flex-end" }}>
             <div style={{ flex: 1, minWidth: 0 }}>
-              <Input name={`dish-name-${i}`} placeholder="Блюдо" value={r.name} onChange={(e) => patch(i, { name: e.target.value })} disabled={busy} />
+              <Input name={`dish-name-${i}`} placeholder="Блюдо" maxLength={FOOD_TEXT_MAX} value={r.name} onChange={(e) => patch(i, { name: e.target.value })} disabled={busy} />
             </div>
             <div style={{ width: 110, flex: "none" }}>
               <Input name={`dish-price-${i}`} placeholder={r.unit === "kg" ? "₽ за шаг" : "₽ за шт"} inputMode="numeric" value={r.price}

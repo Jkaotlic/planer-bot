@@ -73,7 +73,7 @@ const sameKey = (a: SortKey, b: SortKey) => JSON.stringify(a) === JSON.stringify
 
 /** Квадратик цвета вида: тот же цвет, что у клетки в графике, — по нему вид узнают. */
 function KindSwatch({ kind }: { kind: ShiftCountsKind }) {
-  const bg = kind.accent ? SCHEDULE_ACCENT_PALETTES[kind.accent].bg : "var(--hint)";
+  const bg = kind.accent ? (SCHEDULE_ACCENT_PALETTES[kind.accent]?.bg ?? "var(--hint)") : "var(--hint)";
   return <span className="counts-swatch" style={{ background: bg }} aria-hidden />;
 }
 
@@ -154,7 +154,7 @@ function ShiftCounts() {
       document.body.appendChild(link);
       link.click();
       link.remove();
-      URL.revokeObjectURL(url);
+      setTimeout(() => URL.revokeObjectURL(url), 10_000);
     } catch (err) {
       if (routeAuthError(err, onAuthRequired)) return;
       setError(err instanceof Error ? err.message : "Не удалось выгрузить CSV");

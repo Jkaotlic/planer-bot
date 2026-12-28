@@ -80,6 +80,7 @@ export function ShiftKindsScreen({ employees, onNormSaved }: {
    * Утро» шлёт роли пресета «Утро» целиком. Экран перевернули, модель — нет.
    */
   async function save(kind: TemplateRolesView, patch: Partial<TemplateRolesView>, employeeId: number) {
+    const previous = kinds;
     const next = { ...kind, ...patch };
     setKinds((current) => current?.map((item) => (item.templateId === kind.templateId ? next : item)) ?? current);
     setBusyPersonId(employeeId);
@@ -88,8 +89,10 @@ export function ShiftKindsScreen({ employees, onNormSaved }: {
       await apiClient.saveTemplateRoles(next.templateId, next.pool, next.preference);
     } catch (err) {
       if (routeAuthError(err, onAuthRequired)) return;
-      // Put the server's version back rather than leaving a lie on screen.
-      setKinds(await apiClient.getTemplateRoles().catch(() => null));
+      // Put the server's version back rather than leaving a lie on screen; if
+      // refetch also fails, fall back to the snapshot before the optimistic edit.
+      const fresh = await apiClient.getTemplateRoles().catch(() => null);
+      setKinds(fresh ?? previous);
       setError(err instanceof Error ? err.message : "Не удалось сохранить");
     } finally {
       setBusyPersonId(null);
@@ -119,6 +122,7 @@ export function ShiftKindsScreen({ employees, onNormSaved }: {
   }
 
   async function saveCoverage(kind: TemplateRolesView, coverage: number[]) {
+    const previous = kinds;
     setKinds((current) =>
       current?.map((item) => (item.templateId === kind.templateId ? { ...item, coverage } : item)) ?? current,
     );
@@ -129,7 +133,8 @@ export function ShiftKindsScreen({ employees, onNormSaved }: {
       onNormSaved?.();
     } catch (err) {
       if (routeAuthError(err, onAuthRequired)) return;
-      setKinds(await apiClient.getTemplateRoles().catch(() => null));
+      const fresh = await apiClient.getTemplateRoles().catch(() => null);
+      setKinds(fresh ?? previous);
       setError(err instanceof Error ? err.message : "Не удалось сохранить норму");
     } finally {
       setBusyKindId(null);
@@ -138,6 +143,7 @@ export function ShiftKindsScreen({ employees, onNormSaved }: {
 
   /** Напоминание вида смены: галочка и свой текст сохраняются одним запросом. */
   async function saveReminder(kind: TemplateRolesView, sendReminder: boolean, reminderText: string | null) {
+    const previous = kinds;
     setKinds((current) =>
       current?.map((item) => (item.templateId === kind.templateId ? { ...item, sendReminder, reminderText } : item)) ??
       current,
@@ -148,7 +154,8 @@ export function ShiftKindsScreen({ employees, onNormSaved }: {
       await apiClient.setTemplateReminder(kind.templateId, sendReminder, reminderText);
     } catch (err) {
       if (routeAuthError(err, onAuthRequired)) return;
-      setKinds(await apiClient.getTemplateRoles().catch(() => null));
+      const fresh = await apiClient.getTemplateRoles().catch(() => null);
+      setKinds(fresh ?? previous);
       setError(err instanceof Error ? err.message : "Не удалось сохранить напоминание");
     } finally {
       setBusyKindId(null);
@@ -156,6 +163,7 @@ export function ShiftKindsScreen({ employees, onNormSaved }: {
   }
 
   async function saveChecklist(kind: TemplateRolesView, checklistIds: number[]) {
+    const previous = kinds;
     // Оптимистично: выбор обязан отзываться сразу, иначе на медленной сети его
     // меняют второй раз.
     setKinds((current) =>
@@ -167,7 +175,8 @@ export function ShiftKindsScreen({ employees, onNormSaved }: {
       await apiClient.setTemplateChecklists(kind.templateId, checklistIds);
     } catch (err) {
       if (routeAuthError(err, onAuthRequired)) return;
-      setKinds(await apiClient.getTemplateRoles().catch(() => null));
+      const fresh = await apiClient.getTemplateRoles().catch(() => null);
+      setKinds(fresh ?? previous);
       setError(err instanceof Error ? err.message : "Не удалось сохранить чек-лист");
     } finally {
       setBusyKindId(null);

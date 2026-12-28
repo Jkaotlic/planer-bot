@@ -81,6 +81,18 @@ export function AdminChecklists() {
   }
 
   // Заголовок «Чек-листы» даёт `Screen` в `AdminScreen`: своего здесь нет.
+  if (error && !checklists) {
+    return (
+      <Group>
+        <Card>
+          <div style={{ color: "var(--tgui--destructive_text_color)", fontSize: "var(--app-text-meta)", marginBottom: 8 }}>{error}</div>
+          <ActionButton compact onClick={() => { setError(null); void reload(); }}>
+            Повторить
+          </ActionButton>
+        </Card>
+      </Group>
+    );
+  }
   if (!checklists) {
     return (
       <div style={{ display: "flex", justifyContent: "center", padding: 24 }}>

@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { announcementUnreachableLine, filterPeople, presetRecipientIds, type AnnouncementPreset } from "@planer/shared";
+import { announcementUnreachableLine, filterPeople, presetRecipientIds, recipientsPhrase, type AnnouncementPreset } from "@planer/shared";
 import { Placeholder, SegmentedControl, Spinner, Textarea } from "@telegram-apps/telegram-ui";
 import { ANNOUNCEMENT_TEXT_MAX, apiClient, type AnnouncementRecipient, type AnnouncementResult, type RecipientGroupView } from "../../api/client";
 import { PersonSearch } from "../../components/PersonSearch";
@@ -276,7 +276,7 @@ export function AdminAnnounce() {
         {confirming ? (
           <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
             <div style={{ fontSize: "var(--app-text-meta)", lineHeight: 1.45 }}>
-              Отправить {reachable.length} {reachable.length === 1 ? "коллеге" : "коллегам"}? Отменить будет
+              Отправить {recipientsPhrase(reachable.length)}? Отменить будет
               нельзя — сообщение уйдёт сразу.
             </div>
             <ActionButton kind="primary" stretched loading={sending} disabled={sending} onClick={() => void handleSend()}>

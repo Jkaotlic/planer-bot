@@ -1,6 +1,7 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { calendarFrom, dayOffLabel, formatAuditMoment, isDayOff, validateReminderHour, weekendLeftoversWarning } from "@planer/shared";
 import { apiClient, type AdminSettings, type CalendarDayDto, type NoticePref, type SwapLockResult } from "../api/client";
+import { useTeamToday } from "../lib/team-today";
 import { withNotifyNotice } from "../lib/notify-text";
 import { routeAuthError, useAuthRequired } from "../auth-required";
 
@@ -213,6 +214,8 @@ export function SettingsScreen() {
  */
 function HolidaysCard({ settings, onChanged }: { settings: AdminSettings; onChanged: () => Promise<void> }) {
   const onAuthRequired = useAuthRequired();
+  const teamToday = useTeamToday();
+  const readSeq = useRef(0);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -224,7 +227,7 @@ function HolidaysCard({ settings, onChanged }: { settings: AdminSettings; onChan
   // `undefined` — день ещё не прочитан; пустой массив — прочитан, отметок нет.
   const [dayRows, setDayRows] = useState<CalendarDayDto[] | undefined>(undefined);
 
-  const nextYear = new Date().getUTCFullYear() + 1;
+  const nextYear = Number(teamToday.slice(0, 4)) + 1;
   const known = new Map(settings.holidays.map((year) => [year.year, year]));
   const years = [...known.keys(), ...(known.has(nextYear) ? [] : [nextYear])].sort();
 
@@ -242,11 +245,13 @@ function HolidaysCard({ settings, onChanged }: { settings: AdminSettings; onChan
   }
 
   async function readDay(date: string) {
+    const seq = ++readSeq.current;
     setDayRows(undefined);
     if (!date) return;
     // Один день через ту же ручку, что красит сетку: отдельной «прочитать день»
     // у сервера нет, а своя логика «праздник ли это» разошлась бы с сеткой.
-    setDayRows(await apiClient.getDayCalendar(date, date));
+    const rows = await apiClient.getDayCalendar(date, date);
+    if (seq === readSeq.current) setDayRows(rows);
   }
 
   function toggleAuto() {
@@ -378,6 +383,7 @@ function NoticesCard() {
   // По виду письма, а не одна общая: переключение «Обмены сменами» не должно
   // гасить ошибку, оставшуюся от неудачной попытки на «Дни рождения».
   const [errors, setErrors] = useState<Record<string, string>>({});
+  const [busyKinds, setBusyKinds] = useState<ReadonlySet<string>>(() => new Set());
 
   useEffect(() => {
     apiClient
@@ -394,6 +400,8 @@ function NoticesCard() {
   }
 
   async function toggle(kind: string, next: boolean) {
+    if (busyKinds.has(kind)) return;
+    setBusyKinds((prev) => new Set(prev).add(kind));
     // Оптимистично: тумблер, отстающий от клика, читается как сломанный. Catch
     // ниже возвращает его назад, если сервер не согласился.
     setEnabled(kind, next);
@@ -409,6 +417,12 @@ function NoticesCard() {
       if (routeAuthError(err, onAuthRequired)) return;
       setEnabled(kind, !next);
       setErrors((prev) => ({ ...prev, [kind]: err instanceof Error ? err.message : "Не удалось сохранить" }));
+    } finally {
+      setBusyKinds((prev) => {
+        const rest = new Set(prev);
+        rest.delete(kind);
+        return rest;
+      });
     }
   }
 
@@ -422,7 +436,12 @@ function NoticesCard() {
           {prefs.map((pref) => (
             <div key={pref.kind} className="settings-notice">
               <label className="settings-toggle">
-                <input type="checkbox" checked={pref.enabled} onChange={(e) => void toggle(pref.kind, e.target.checked)} />
+                <input
+                  type="checkbox"
+                  checked={pref.enabled}
+                  disabled={busyKinds.has(pref.kind)}
+                  onChange={(e) => void toggle(pref.kind, e.target.checked)}
+                />
                 {pref.title}
               </label>
               <span className="settings-reminder-note">{pref.hint}</span>

@@ -108,7 +108,8 @@ export function installLivenessTracker(bot: Bot, liveness: TelegramLiveness): vo
     } catch (error) {
       // `bot.stop()` тоже обрывает висящий опрос — это не потеря связи.
       // А `AbortSignal.timeout(...)` у виджетов — настоящий отказ по сроку.
-      const isTimeout = signal?.aborted && (signal.reason as { name?: string } | undefined)?.name === "TimeoutError";
+      const reason = (signal as { reason?: { name?: string } } | undefined)?.reason;
+      const isTimeout = signal?.aborted === true && reason?.name === "TimeoutError";
       if (!signal?.aborted || isTimeout) liveness.recordFailure();
       throw error;
     }

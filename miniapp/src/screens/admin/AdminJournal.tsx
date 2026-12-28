@@ -81,7 +81,7 @@ function Swatch({ accent }: { accent: ShiftCountsKind["accent"] }) {
       aria-hidden
       style={{
         flex: "none", display: "inline-block", width: 8, height: 8, borderRadius: 2,
-        background: accent ? SCHEDULE_ACCENT_PALETTES[accent].bg : "var(--tgui--hint_color)",
+        background: accent ? (SCHEDULE_ACCENT_PALETTES[accent]?.bg ?? "var(--tgui--hint_color)") : "var(--tgui--hint_color)",
         boxShadow: "0 0 0 1px rgba(0,0,0,.15)",
       }}
     />

@@ -94,7 +94,7 @@ export function AdminScreen({
       {view === "groups" && <AdminGroups />}
       {view === "bugs" && <AdminBugs />}
       {view === "journal" && <AdminJournal today={today} />}
-      {view === "settings" && <AdminSettings />}
+      {view === "settings" && <AdminSettings today={today} />}
     </Screen>
   );
 }

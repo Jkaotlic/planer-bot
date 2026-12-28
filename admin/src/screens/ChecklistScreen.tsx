@@ -56,16 +56,18 @@ export function ChecklistScreen({ templates }: { templates: readonly Template[] 
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  async function run(action: () => Promise<unknown>) {
+  async function run(action: () => Promise<unknown>): Promise<boolean> {
     setBusy(true);
     setError(null);
     try {
       await action();
       await reload();
+      return true;
     } catch (err) {
       if (!routeAuthError(err, onAuthRequired)) {
         setError(err instanceof Error ? err.message : "Не удалось сохранить");
       }
+      return false;
     } finally {
       setBusy(false);
     }
@@ -121,14 +123,20 @@ export function ChecklistScreen({ templates }: { templates: readonly Template[] 
           onChange={(e) => setDraft(e.target.value)}
           onKeyDown={(e) => {
             if (e.key !== "Enter" || !draft.trim()) return;
-            void run(() => apiClient.createChecklist(draft.trim())).then(() => setDraft(""));
+            void run(() => apiClient.createChecklist(draft.trim())).then((ok) => {
+              if (ok) setDraft("");
+            });
           }}
         />
         <button
           type="button"
           className="btn btn-primary"
           disabled={busy || !draft.trim()}
-          onClick={() => void run(() => apiClient.createChecklist(draft.trim())).then(() => setDraft(""))}
+          onClick={() =>
+            void run(() => apiClient.createChecklist(draft.trim())).then((ok) => {
+              if (ok) setDraft("");
+            })
+          }
         >
           Новый чек-лист
         </button>
@@ -208,7 +216,7 @@ function ChecklistCard({
   open: boolean;
   busy: boolean;
   onToggle: () => void;
-  run: (action: () => Promise<unknown>) => Promise<void>;
+  run: (action: () => Promise<unknown>) => Promise<boolean>;
 }) {
   const [itemDraft, setItemDraft] = useState("");
   const linked = templates.filter((t) => list.templateIds.includes(t.id));
@@ -302,14 +310,20 @@ function ChecklistCard({
               onChange={(e) => setItemDraft(e.target.value)}
               onKeyDown={(e) => {
                 if (e.key !== "Enter" || !itemDraft.trim()) return;
-                void run(() => apiClient.addChecklistItem(list.id, itemDraft.trim())).then(() => setItemDraft(""));
+                void run(() => apiClient.addChecklistItem(list.id, itemDraft.trim())).then((ok) => {
+                  if (ok) setItemDraft("");
+                });
               }}
             />
             <button
               type="button"
               className="btn btn-primary"
               disabled={busy || !itemDraft.trim()}
-              onClick={() => void run(() => apiClient.addChecklistItem(list.id, itemDraft.trim())).then(() => setItemDraft(""))}
+              onClick={() =>
+                void run(() => apiClient.addChecklistItem(list.id, itemDraft.trim())).then((ok) => {
+                  if (ok) setItemDraft("");
+                })
+              }
             >
               Добавить
             </button>
@@ -354,7 +368,7 @@ function InstructionEditor({
 }: {
   list: Checklist;
   busy: boolean;
-  onSave: (patch: { note: string | null; docUrl: string | null }) => void | Promise<void>;
+  onSave: (patch: { note: string | null; docUrl: string | null }) => Promise<boolean>;
   onRemoveDoc: () => void;
   onUploadDoc: (file: File) => void;
 }) {
@@ -400,7 +414,9 @@ function InstructionEditor({
           disabled={busy || !dirty}
           onClick={() => {
             setSaved(false);
-            void Promise.resolve(onSave({ note: note.trim() || null, docUrl: docUrl.trim() || null })).then(() => setSaved(true));
+            void Promise.resolve(onSave({ note: note.trim() || null, docUrl: docUrl.trim() || null })).then((ok) => {
+              if (ok) setSaved(true);
+            });
           }}
         >
           Сохранить инструкцию

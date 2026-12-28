@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { Input } from "@telegram-apps/telegram-ui";
+import { PREFERRED_NAME_MAX } from "@planer/shared";
 import { apiClient } from "../api/client";
 import { ActionButton } from "../ui";
 
@@ -54,6 +55,7 @@ export function AddressField({
       <Input
         header="Как ко мне обращаться"
         placeholder={address}
+        maxLength={PREFERRED_NAME_MAX}
         value={draft}
         disabled={busy}
         onChange={(e) => setDraft(e.target.value)}

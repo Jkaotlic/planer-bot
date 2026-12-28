@@ -24,6 +24,8 @@ export interface TransportOptions {
   tokenSource: TokenSource;
   /** Инъекция ради тестов; в приложении — глобальный fetch. */
   fetchImpl?: typeof fetch;
+  /** Сообщение при 401/403 (у мини-аппа и консоли разные подсказки, как войти заново). */
+  authExpiredMessage?: string;
 }
 
 export interface Transport {
@@ -35,7 +37,7 @@ export interface Transport {
 }
 
 export function createTransport(opts: TransportOptions): Transport {
-  const { baseUrl, tokenSource, fetchImpl } = opts;
+  const { baseUrl, tokenSource, fetchImpl, authExpiredMessage = "Сессия истекла — войди заново" } = opts;
 
   /**
    * Глобальный `fetch` берётся на каждый запрос, а не защёлкивается здесь.
@@ -73,7 +75,7 @@ export function createTransport(opts: TransportOptions): Transport {
       tokenSource.clear();
       res = await attempt(path, init);
     }
-    if (!res.ok) throw await toError(path, res, tokenSource);
+    if (!res.ok) throw await toError(res, tokenSource, authExpiredMessage);
     return await res.json();
   }
 
@@ -96,11 +98,11 @@ export function createTransport(opts: TransportOptions): Transport {
 }
 
 /** Маппит неуспешный ответ в ошибку; 401/403 гасит сессию и просит войти заново. */
-async function toError(path: string, res: Response, tokenSource: TokenSource): Promise<Error> {
+async function toError(res: Response, tokenSource: TokenSource, authExpiredMessage: string): Promise<Error> {
   if (res.status === 401 || res.status === 403) {
     tokenSource.clear();
-    return new AuthRequiredError("Сессия истекла — войди заново");
+    return new AuthRequiredError(authExpiredMessage);
   }
   const body = (await res.json().catch(() => ({}))) as { error?: string };
-  return new Error(body.error ?? `Request to ${path} failed with status ${res.status}`);
+  return new Error(body.error ?? `Не удалось выполнить запрос: сервер ответил ${res.status}.`);
 }

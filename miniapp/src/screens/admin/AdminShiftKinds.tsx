@@ -90,6 +90,7 @@ export function AdminShiftKinds({
    * записать.
    */
   async function save(kind: TemplateRolesView, patch: Partial<TemplateRolesView>, employeeId: number) {
+    const previous = kinds;
     const next = { ...kind, ...patch };
     setKinds((current) => current?.map((item) => (item.templateId === kind.templateId ? next : item)) ?? current);
     setBusyId(employeeId);
@@ -97,8 +98,10 @@ export function AdminShiftKinds({
     try {
       await apiClient.saveTemplateRoles(next.templateId, next.pool, next.preference);
     } catch (err) {
-      // Put the server's version back rather than leaving a lie on screen.
-      setKinds(await apiClient.getTemplateRoles().catch(() => null));
+      // Put the server's version back rather than leaving a lie on screen; if
+      // refetch also fails, keep the snapshot before the optimistic edit.
+      const fresh = await apiClient.getTemplateRoles().catch(() => null);
+      setKinds(fresh ?? previous);
       setErrors((prev) => withError(prev, employeeId, err instanceof Error ? err.message : "Не удалось сохранить"));
     } finally {
       setBusyId(null);

@@ -139,4 +139,13 @@ describe("перехватчик бота кормит трекер", () => {
     await expect(bot.api.sendMessage(1, "x")).rejects.toThrow();
     expect(events).toEqual(["fail"]);
   });
+
+  it("AbortSignal.timeout (TimeoutError) учитывается как отказ связи", async () => {
+    server = createServer(() => {});
+    await new Promise<void>((resolve) => server?.listen(0, "127.0.0.1", resolve));
+    const events: string[] = [];
+    const bot = botWith(`http://127.0.0.1:${(server.address() as AddressInfo).port}`, events);
+    await expect(bot.api.sendMessage(1, "x", undefined, AbortSignal.timeout(50) as never)).rejects.toThrow();
+    expect(events).toEqual(["fail"]);
+  });
 });

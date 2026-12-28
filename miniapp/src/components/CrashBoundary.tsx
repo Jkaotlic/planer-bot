@@ -30,7 +30,7 @@ export class CrashBoundary extends Component<Props, State> {
   componentDidCatch(error: unknown, info: ErrorInfo): void {
     // Отчёт уходит той же ручкой, что и отчёт спасательного круга: снаружи это
     // одна и та же беда — «человек открыл и ничего не увидел».
-    void fetch("/api/client-error", {
+    void fetch(`${import.meta.env.VITE_API_BASE ?? ""}/api/client-error`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({

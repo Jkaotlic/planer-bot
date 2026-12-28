@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { FOOD_NO_PLACES, formatMoney, menuPreview, orderHeadline, orderPaymentProgress, orderStatusLabel } from "@planer/shared";
 import { apiClient, type OrderView, type PlaceView, type PollView } from "../../api/client";
 import { ConfirmButton } from "../../components/ConfirmButton";
+import { useTelegramBack } from "../../lib/telegram-back";
 import { ActionButton, Card, Group, Hint } from "../../ui";
 import type { FoodRoute } from "./food-route";
 import { OrderForm } from "./OrderForm";
@@ -31,6 +32,7 @@ export function FoodScreen({ initial, onClose, today }: { initial: FoodRoute; on
   }, [route, attempt]);
 
   const toList = () => setRoute({ view: "list" });
+  useTelegramBack(onClose, route.view === "list");
   if (route.view === "new-poll") return <PollForm onDone={toList} onCancel={toList} />;
   if (route.view === "new-order") {
     return (
@@ -105,6 +107,7 @@ function PlacesScreen({ onBack }: { onBack(): void }) {
   // карточке гасил бы кнопки у всех остальных мест в списке.
   const [busyId, setBusyId] = useState<number | null>(null);
   const [archiveError, setArchiveError] = useState<string | null>(null);
+  useTelegramBack(onBack, view.mode === "list");
 
   useEffect(() => {
     if (view.mode !== "list") return;

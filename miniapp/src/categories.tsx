@@ -65,7 +65,8 @@ export function useEntryPalette(entry: ColourableEntry, templates: readonly Acce
   // Цвет пресета остаётся цветом пресета: «Утро», «День», «Ночь» команда узнаёт
   // по нему и в приложении, и в картинке недели, и свести их к одному синему
   // значило бы стереть разницу между сменами.
-  if (accent) return { bg: SCHEDULE_ACCENT_PALETTES[accent].bg, fg: SCHEDULE_ACCENT_PALETTES[accent].fg };
+  const palette = accent ? SCHEDULE_ACCENT_PALETTES[accent] : undefined;
+  if (palette) return { bg: palette.bg, fg: palette.fg };
   // А вот у записи без пресета — отпуск, больничный, командировка — цвет брался
   // из клетки сетки: чистый #FD0100 у отпуска орал на карточке громче всего
   // экрана. Здесь чип, а не клетка, и палитра у него своя.

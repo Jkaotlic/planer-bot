@@ -6,6 +6,7 @@ import {
   formatDayMonth,
   formatMoney,
   isCollectionActive,
+  recipientsPhrase,
   COLLECTION_TEXT_MAX,
   COLLECTION_TITLE_MAX,
 } from "@planer/shared";
@@ -91,10 +92,7 @@ export function whenLabel(birthday: UpcomingBirthday): string {
   return `${birthday.birthDateLabel} · ${describeDaysUntil(birthday.daysUntil)}`;
 }
 
-/** "1 коллеге" / "5 коллегам" — the dative the send button is written in. */
-export function recipientsPhrase(count: number): string {
-  return `${count} ${count === 1 ? "коллеге" : "коллегам"}`;
-}
+export { recipientsPhrase };
 
 /**
  * "1 коллега" / "3 коллеги" / "5 коллег" — the nominative, for the line that
@@ -246,6 +244,18 @@ export function AdminCollections({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  if (error && !birthdays) {
+    return (
+      <Group>
+        <Card>
+          <div style={{ color: "var(--tgui--destructive_text_color)", fontSize: "var(--app-text-meta)", marginBottom: 8 }}>{error}</div>
+          <ActionButton compact onClick={() => { setError(null); void reloadEverything(); }}>
+            Повторить
+          </ActionButton>
+        </Card>
+      </Group>
+    );
+  }
   if (!birthdays) {
     return (
       <div style={{ display: "flex", justifyContent: "center", padding: 24 }}>
@@ -1340,14 +1350,24 @@ interface CardProps {
 function BirthdayCard({ birthday, today, open, onToggle, onChanged, onSent }: CardProps) {
   const palette = personPalette(birthday.employeeId);
   const status = roundStatus(birthday.campaign, today);
+  const [autoSendBusy, setAutoSendBusy] = useState(false);
+  const [autoSendError, setAutoSendError] = useState<string | null>(null);
 
   async function toggleAutoSend(birthday: UpcomingBirthday) {
-    // Включить — флагом `armAutoSend`, а не готовой датой: дату считает сервер
-    // по командному «сейчас», а не браузер по своим часам (баг из ledger — у
-    // админа в другом часовом поясе дата в базе расходилась с командной).
-    const patch = birthday.campaign?.autoSendOn ? { autoSendOn: null } : { armAutoSend: true };
-    await apiClient.saveBirthdayRound(birthday.employeeId, patch);
-    await onChanged();
+    setAutoSendBusy(true);
+    setAutoSendError(null);
+    try {
+      // Включить — флагом `armAutoSend`, а не готовой датой: дату считает сервер
+      // по командному «сейчас», а не браузер по своим часам (баг из ledger — у
+      // админа в другом часовом поясе дата в базе расходилась с командной).
+      const patch = birthday.campaign?.autoSendOn ? { autoSendOn: null } : { armAutoSend: true };
+      await apiClient.saveBirthdayRound(birthday.employeeId, patch);
+      await onChanged();
+    } catch (err) {
+      setAutoSendError(err instanceof Error ? err.message : "Не удалось сохранить автоотправку");
+    } finally {
+      setAutoSendBusy(false);
+    }
   }
 
   return (
@@ -1379,21 +1399,29 @@ function BirthdayCard({ birthday, today, open, onToggle, onChanged, onSent }: Ca
             и без этой проверки тумблер молча ничего не делал бы 200-м ответом
             без единой правки — баг из ledger. */}
         {birthday.campaign?.collectUrl && birthday.campaign.sendCount === 0 && isCollectionActive(birthday.campaign, today) && (
-          <Cell
-            after={
-              <Switch
-                checked={Boolean(birthday.campaign.autoSendOn)}
-                aria-label="Бот рассылает сам"
-                onChange={() => void toggleAutoSend(birthday)}
-              />
-            }
-            subtitle={
-              autoSendLabel(birthday.campaign.autoSendOn, today, birthday.campaign) ??
-              "Разошлёшь сам — бот ждёт твоей кнопки"
-            }
-          >
-            Бот рассылает сам
-          </Cell>
+          <>
+            <Cell
+              after={
+                <Switch
+                  checked={Boolean(birthday.campaign.autoSendOn)}
+                  disabled={autoSendBusy}
+                  aria-label="Бот рассылает сам"
+                  onChange={() => void toggleAutoSend(birthday)}
+                />
+              }
+              subtitle={
+                autoSendLabel(birthday.campaign.autoSendOn, today, birthday.campaign) ??
+                "Разошлёшь сам — бот ждёт твоей кнопки"
+              }
+            >
+              Бот рассылает сам
+            </Cell>
+            {autoSendError && (
+              <div style={{ padding: "0 16px 8px", color: "var(--tgui--destructive_text_color)", fontSize: "var(--app-text-meta)" }}>
+                {autoSendError}
+              </div>
+            )}
+          </>
         )}
 
         {/* Главной кнопки у карточки нет: «Подготовить сбор» только раскрывает

@@ -44,6 +44,7 @@ export function AdminKindSettings({ onClose }: { onClose: () => void }) {
   }, [attempt]);
 
   async function saveChecklist(kind: TemplateRolesView, checklistIds: number[]) {
+    const previous = kinds;
     // Оптимистично: выбор обязан отзываться сразу, иначе на медленной сети его
     // делают второй раз.
     setKinds((current) =>
@@ -55,7 +56,8 @@ export function AdminKindSettings({ onClose }: { onClose: () => void }) {
       await apiClient.setTemplateChecklists(kind.templateId, checklistIds);
     } catch (err) {
       // Вернуть версию сервера, а не оставить на экране неправду.
-      setKinds(await apiClient.getTemplateRoles().catch(() => null));
+      const fresh = await apiClient.getTemplateRoles().catch(() => null);
+      setKinds(fresh ?? previous);
       setErrors((prev) => withError(prev, kind.templateId, err instanceof Error ? err.message : "Не удалось сохранить чек-лист"));
     } finally {
       setBusyId(null);
@@ -63,6 +65,7 @@ export function AdminKindSettings({ onClose }: { onClose: () => void }) {
   }
 
   async function saveCoverage(kind: TemplateRolesView, coverage: number[]) {
+    const previous = kinds;
     setKinds((current) =>
       current?.map((item) => (item.templateId === kind.templateId ? { ...item, coverage } : item)) ?? current,
     );
@@ -71,7 +74,8 @@ export function AdminKindSettings({ onClose }: { onClose: () => void }) {
     try {
       await apiClient.setTemplateCoverage(kind.templateId, coverage);
     } catch (err) {
-      setKinds(await apiClient.getTemplateRoles().catch(() => null));
+      const fresh = await apiClient.getTemplateRoles().catch(() => null);
+      setKinds(fresh ?? previous);
       setErrors((prev) => withError(prev, kind.templateId, err instanceof Error ? err.message : "Не удалось сохранить норму"));
     } finally {
       setBusyId(null);
@@ -80,6 +84,7 @@ export function AdminKindSettings({ onClose }: { onClose: () => void }) {
 
   /** Напоминание вида смены: галочка и свой текст сохраняются одним запросом. */
   async function saveReminder(kind: TemplateRolesView, sendReminder: boolean, reminderText: string | null) {
+    const previous = kinds;
     setKinds((current) =>
       current?.map((item) => (item.templateId === kind.templateId ? { ...item, sendReminder, reminderText } : item)) ??
       current,
@@ -89,7 +94,8 @@ export function AdminKindSettings({ onClose }: { onClose: () => void }) {
     try {
       await apiClient.setTemplateReminder(kind.templateId, sendReminder, reminderText);
     } catch (err) {
-      setKinds(await apiClient.getTemplateRoles().catch(() => null));
+      const fresh = await apiClient.getTemplateRoles().catch(() => null);
+      setKinds(fresh ?? previous);
       setErrors((prev) =>
         withError(prev, kind.templateId, err instanceof Error ? err.message : "Не удалось сохранить напоминание"),
       );

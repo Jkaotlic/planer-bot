@@ -12,7 +12,7 @@
 // which is what makes it look native instead of pasted on. Drawing it rather
 // than shipping a PNG also means it is sharp on any display without @2x assets.
 //
-// Build:   swiftc -O mac/PlanerBotMenu.swift -o mac/build/PlanerBotMenu
+// Build:   swiftc -O mac/PlanerBotIcon.swift mac/PlanerBotMenu.swift -o mac/build/PlanerBotMenu
 // Install: see mac/com.planerbot.menubar.plist
 
 import AppKit
@@ -154,14 +154,24 @@ private func fetchHealth() -> Health {
     guard let url = URL(string: "http://127.0.0.1:\(Config.port)/api/health") else { return .noAnswer }
     var request = URLRequest(url: url)
     request.timeoutInterval = 2
+    let lock = NSLock()
     var body: Data?
     let done = DispatchSemaphore(value: 0)
-    URLSession.shared.dataTask(with: request) { data, _, _ in
+    let task = URLSession.shared.dataTask(with: request) { data, _, _ in
+        lock.lock()
         body = data
+        lock.unlock()
         done.signal()
-    }.resume()
-    _ = done.wait(timeout: .now() + 3)
-    guard let data = body,
+    }
+    task.resume()
+    if done.wait(timeout: .now() + 3) == .timedOut {
+        task.cancel()
+        return .noAnswer
+    }
+    lock.lock()
+    let received = body
+    lock.unlock()
+    guard let data = received,
           let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return .noAnswer }
     if json["ok"] as? Bool == true { return .ok }
     let iso = ISO8601DateFormatter()
@@ -179,7 +189,10 @@ private func fetchHealth() -> Health {
 /// one, `osascript` does not.
 private func notify(_ title: String, _ text: String) {
     let escape = { (s: String) in s.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"") }
-    _ = run("/usr/bin/osascript", ["-e", "display notification \"\(escape(text))\" with title \"\(escape(title))\" sound name \"Basso\""])
+    // Вынос на фоновую очередь: osascript блокирует поток на сотни мс, а вызов идёт из apply() на main.
+    DispatchQueue.global(qos: .utility).async {
+        _ = run("/usr/bin/osascript", ["-e", "display notification \"\(escape(text))\" with title \"\(escape(title))\" sound name \"Basso\""])
+    }
 }
 
 private func clock(_ date: Date) -> String {
@@ -268,6 +281,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// nil until the first check: a menu started during an outage should still
     /// announce it once.
     private var lastHealth: Health?
+    /// Одна серийная очередь и флаг не дают перекрывающимся тикам таймера
+    /// одновременно гонять `fetchHealth` / `lastBackupDescription` (с subprocess'ами).
+    private let refreshQueue = DispatchQueue(label: "com.planerbot.menubar.refresh", qos: .utility)
+    private var isRefreshing = false
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         // Accessory, not regular: a menu-bar tool has no business in the Dock or
@@ -315,10 +332,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     // MARK: Status
 
     private func refresh() {
-        DispatchQueue.global(qos: .utility).async {
+        // Всегда вызывается с main: проверяем и поднимаем флаг здесь, чтобы при
+        // медленном тике (> 5 с) лишние проверки пропускались, а не копились в очереди.
+        guard !isRefreshing else { return }
+        isRefreshing = true
+        refreshQueue.async { [weak self] in
             let health = fetchHealth()
             let backup = lastBackupDescription()
-            DispatchQueue.main.async { self.apply(health: health, backup: backup) }
+            DispatchQueue.main.async {
+                guard let self = self else { return }
+                self.isRefreshing = false
+                self.apply(health: health, backup: backup)
+            }
         }
     }
 
@@ -419,11 +444,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     @objc private func openAdmin() { open("\(Config.publicURL)/admin/") }
 
     @objc private func openLog() {
-        run("/usr/bin/open", ["-a", "Console", Config.logPath])
+        DispatchQueue.global(qos: .userInitiated).async {
+            run("/usr/bin/open", ["-a", "Console", Config.logPath])
+        }
     }
 
     @objc private func openBackups() {
-        run("/usr/bin/open", [Config.backupDir])
+        DispatchQueue.global(qos: .userInitiated).async {
+            run("/usr/bin/open", [Config.backupDir])
+        }
     }
 
     @objc private func quit() {

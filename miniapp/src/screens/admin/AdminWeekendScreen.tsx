@@ -186,7 +186,9 @@ export function AdminWeekendScreen({
       )}
 
       <Group header="Открытые смены">
-        {!openSlots ? (
+        {error && !openSlots ? (
+          <Placeholder description="Не удалось загрузить смены" />
+        ) : !openSlots ? (
           <div style={{ display: "flex", justifyContent: "center", padding: 24 }}>
             <Spinner size="m" />
           </div>
@@ -496,7 +498,7 @@ function PayrollSection({ today }: { today: string }) {
       document.body.appendChild(a);
       a.click();
       a.remove();
-      URL.revokeObjectURL(url);
+      setTimeout(() => URL.revokeObjectURL(url), 10_000);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Не удалось выгрузить CSV");
     }

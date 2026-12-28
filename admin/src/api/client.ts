@@ -179,7 +179,7 @@ export interface NewEntryInput {
   templateId?: number;
   /** `null` — запись без человека («— не назначен —»); у правки так же снимается назначенный. */
   employeeId?: number | null;
-  location?: string;
+  location?: string | null;
   /** `null` clears the stored title (e.g. switching a preset shift to custom times). */
   title?: string | null;
 }
@@ -200,7 +200,7 @@ export interface NewEntryRangeInput {
   start?: string;
   end?: string;
   templateId?: number;
-  location?: string;
+  location?: string | null;
   title?: string | null;
   /** Брать ли субботу и воскресенье. К «Работе в выходной» не относится — у неё своё правило. */
   includeWeekends?: boolean;
@@ -894,14 +894,18 @@ const ADMIN_TOKEN_KEY = "adminToken";
  *    `#token=<jwt>`; we stash it in localStorage and strip it from the URL.
  *  - **Inside Telegram**: fall back to validating Telegram initData.
  */
+let memoryToken: string | null = null;
+
 function captureHashToken(): void {
   if (typeof location === "undefined") return;
   const m = location.hash.match(/token=([^&]+)/);
   if (!m) return;
+  const token = decodeURIComponent(m[1]!);
+  memoryToken = token;
   try {
-    localStorage.setItem(ADMIN_TOKEN_KEY, decodeURIComponent(m[1]!));
+    localStorage.setItem(ADMIN_TOKEN_KEY, token);
   } catch {
-    /* localStorage unavailable (private mode) — token just won't persist */
+    /* localStorage unavailable (private mode) — keep token in memory for this tab */
   }
   // Don't leave the JWT sitting in the address bar / history.
   history.replaceState(null, "", location.pathname + location.search);
@@ -910,15 +914,16 @@ captureHashToken();
 
 function storedToken(): string | null {
   try {
-    return localStorage.getItem(ADMIN_TOKEN_KEY);
+    return localStorage.getItem(ADMIN_TOKEN_KEY) ?? memoryToken;
   } catch {
-    return null;
+    return memoryToken;
   }
 }
 
 /** Drops the cached session so the next call re-authenticates (or prompts login). */
 function clearAuth(): void {
   tokenPromise = null;
+  memoryToken = null;
   try {
     localStorage.removeItem(ADMIN_TOKEN_KEY);
   } catch {
@@ -965,7 +970,12 @@ async function requestToken(): Promise<string> {
 
 /** Fetches (and caches) the session JWT, authenticating exactly once. */
 function authToken(): Promise<string> {
-  tokenPromise ??= requestToken();
+  if (!tokenPromise) {
+    tokenPromise = requestToken().catch((err) => {
+      tokenPromise = null;
+      throw err;
+    });
+  }
   return tokenPromise;
 }
 
@@ -982,10 +992,22 @@ const transport = createTransport({ baseUrl: API_BASE, tokenSource });
 const readApi = createReadApi(transport);
 const employeesApi = createEmployeesApi(transport);
 
+const inFlightWeekSchedule = new Map<string, ReturnType<typeof readApi.getTeamSchedule>>();
+function fetchWeekScheduleOnce(from: string, to: string): ReturnType<typeof readApi.getTeamSchedule> {
+  const key = `${from}:${to}`;
+  const existing = inFlightWeekSchedule.get(key);
+  if (existing) return existing;
+  const pending = readApi.getTeamSchedule(from, to).finally(() => {
+    inFlightWeekSchedule.delete(key);
+  });
+  inFlightWeekSchedule.set(key, pending);
+  return pending;
+}
+
 /** Reads `{error}` off a non-2xx JSON response, falling back to a generic message. */
-async function errorMessage(path: string, res: Response): Promise<string> {
+async function errorMessage(res: Response): Promise<string> {
   const body = (await res.json().catch(() => ({}))) as { error?: string };
-  return body.error ?? `Request to ${path} failed with status ${res.status}`;
+  return body.error ?? `Не удалось выполнить запрос: сервер ответил ${res.status}.`;
 }
 
 /** Maps a failed response to an error, turning 401 into a session-expired `AuthRequiredError`. */
@@ -994,7 +1016,8 @@ async function toError(path: string, res: Response): Promise<Error> {
     clearAuth();
     return new AuthRequiredError("Сессия истекла — войди заново");
   }
-  return new Error(await errorMessage(path, res));
+  void path;
+  return new Error(await errorMessage(res));
 }
 
 async function authorizedGet<T>(path: string): Promise<T> {
@@ -1065,17 +1088,15 @@ export const realClient: ApiClient = {
 
   getEmployees: () => employeesApi.getAdminEmployees(),
 
-  // Консоли из ответа нужны только записи: ростер она рисует из собственного
-  // `getEmployees`, а не из этой ручки.
+  // Дедупликация в полёте: `App.tsx` запрашивает `getTeamSchedule` и
+  // `getDayCalendar` одновременно в `Promise.all` — обе ходят в одну ручку
+  // `/api/team/schedule`, и без общего промиса на каждую неделю улетало два HTTP-запроса.
   async getTeamSchedule(from, to) {
-    const { shifts } = await readApi.getTeamSchedule(from, to);
+    const { shifts } = await fetchWeekScheduleOnce(from, to);
     return shifts;
   },
-  // Отдельным методом, а не полем в `getTeamSchedule`: консоли из ответа нужны
-  // записи, и менять её форму ради второго поля значило бы задеть всех её
-  // читателей. Ответ сервера всё равно один — его кэширует браузер.
   async getDayCalendar(from, to) {
-    const { calendar } = await readApi.getTeamSchedule(from, to);
+    const { calendar } = await fetchWeekScheduleOnce(from, to);
     return calendar;
   },
 
@@ -1119,6 +1140,9 @@ export const realClient: ApiClient = {
       body: form,
     });
     if (!res.ok) {
+      if (res.status === 401 || res.status === 403) {
+        throw await toError(`/api/admin/checklists/${id}/doc`, res);
+      }
       throw new Error(res.status === 413 ? "Файл больше 5 МБ — выбери поменьше" : "Не удалось приложить файл");
     }
     return (await res.json()).checklist as Checklist;

@@ -177,7 +177,7 @@ export function AdminRosterCsv({ employees, today, onError, onNotice, onImported
       document.body.appendChild(a);
       a.click();
       a.remove();
-      URL.revokeObjectURL(url);
+      setTimeout(() => URL.revokeObjectURL(url), 10_000);
       onNotice(`Выгружен график за ${formatPeriod(from, to)}`);
     } catch (err) {
       onError(err instanceof Error ? err.message : "Не удалось выгрузить CSV");

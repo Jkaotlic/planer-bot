@@ -1329,7 +1329,11 @@ const tokenSource = {
   },
 };
 
-const transport = createTransport({ baseUrl: API_BASE, tokenSource });
+const transport = createTransport({
+  baseUrl: API_BASE,
+  tokenSource,
+  authExpiredMessage: AUTH_EXPIRED_MESSAGE,
+});
 const readApi = createReadApi(transport);
 const employeesApi = createEmployeesApi(transport);
 
@@ -1425,7 +1429,7 @@ export const realClient: ApiClient = {
       myShifts: MyShifts;
       teamSchedule: TeamSchedule;
       templates: { templates: Template[] };
-      swaps: { swaps: SwapRequest[] };
+      swaps: { swaps: RawEnrichedSwap[] };
       weekendSlots: { slots: WeekendSlotView[] };
       weekendOffers: { offers: WeekendOffer[] };
     }>(`/api/bootstrap?from=${from}&to=${to}`, { signal }));
@@ -1436,7 +1440,7 @@ export const realClient: ApiClient = {
       myShifts: raw.myShifts,
       teamSchedule: raw.teamSchedule,
       templates: raw.templates.templates,
-      swaps: raw.swaps.swaps,
+      swaps: raw.swaps.swaps.map(toSwapRequest),
       weekendSlots: raw.weekendSlots.slots,
       weekendOffers: raw.weekendOffers.offers,
     };

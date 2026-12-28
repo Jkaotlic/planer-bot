@@ -145,7 +145,9 @@ export function WeekendAdminScreen() {
 
       <section className="employees-section">
         <h3 className="employees-section-title">Открытые смены</h3>
-        {!openSlots ? (
+        {error && !openSlots ? (
+          <div className="employees-empty">Не удалось загрузить смены</div>
+        ) : !openSlots ? (
           <div className="employees-empty">Загрузка…</div>
         ) : openSlots.length === 0 ? (
           <div className="empty-state">Нет открытых смен. Нажми «Открыть смену», чтобы позвать желающих.</div>
@@ -357,7 +359,7 @@ function PayrollSection() {
       document.body.appendChild(a);
       a.click();
       a.remove();
-      URL.revokeObjectURL(url);
+      setTimeout(() => URL.revokeObjectURL(url), 10_000);
     } catch (err) {
       if (routeAuthError(err, onAuthRequired)) return;
       setError(err instanceof Error ? err.message : "Не удалось выгрузить CSV");

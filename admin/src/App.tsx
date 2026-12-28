@@ -367,6 +367,7 @@ export function App() {
   }, [nav]);
 
   const scheduleShown = useRef(false);
+  const weekRequestRef = useRef(0);
   useEffect(() => {
     if (nav !== "schedule") return;
     // И на первом показе: метке нужен свой первый запрос, а нормы могли
@@ -391,18 +392,20 @@ export function App() {
   /** Записи показанной недели. При отказе `shifts` сбрасываются, а при листании
    *  прежние записи не рисуются, пока `shiftsFrom` не совпал с неделей (`weekShifts`). */
   async function loadWeek(cancelled: () => boolean = () => false) {
+    const reqId = ++weekRequestRef.current;
     const from = weekDates[0]!;
     const to = weekDates[6]!;
+    const stale = () => cancelled() || reqId !== weekRequestRef.current;
     setScheduleError(null);
     try {
       const [s, calendar] = await Promise.all([apiClient.getTeamSchedule(from, to), apiClient.getDayCalendar(from, to)]);
-      if (!cancelled()) {
+      if (!stale()) {
         setShifts(s);
         setShiftsFrom(from);
         setCalendarDays(calendar);
       }
     } catch (err) {
-      if (cancelled()) return;
+      if (stale()) return;
       setShifts(null);
       if (err instanceof AuthRequiredError) setNeedLogin(true);
       else setScheduleError(err instanceof Error ? err.message : "Не удалось загрузить расписание");
@@ -410,12 +413,13 @@ export function App() {
   }
 
   async function refreshSchedule(): Promise<Shift[]> {
+    const reqId = ++weekRequestRef.current;
     const from = weekDates[0]!;
     const to = weekDates[6]!;
     const [next, calendar] = await Promise.all([apiClient.getTeamSchedule(from, to), apiClient.getDayCalendar(from, to)]);
-    // Админ успел перелистнуть, пока шло перечитывание: ответ старой недели
-    // затёр бы состояние новой (а `shiftsFrom` соврал бы, что оно ей принадлежит).
-    if (shownMonday.current === from) {
+    // Админ успел перелистнуть или ушёл более свежий запрос: ответ старой
+    // недели затёр бы состояние новой (а `shiftsFrom` соврал бы, что оно ей принадлежит).
+    if (shownMonday.current === from && reqId === weekRequestRef.current) {
       setShifts(next);
       setShiftsFrom(from);
       setCalendarDays(calendar);
@@ -587,7 +591,7 @@ export function App() {
       document.body.appendChild(a);
       a.click();
       a.remove();
-      URL.revokeObjectURL(url);
+      setTimeout(() => URL.revokeObjectURL(url), 10_000);
       // Какой месяц уехал в файл — вслух: неделя на экране и месяц в файле
       // совпадают не всегда (неделя на стыке принадлежит месяцу понедельника).
       setScreenNotice({ kind: "success", text: `Выгружен график за ${formatPeriod(from, to)}` });
@@ -712,7 +716,7 @@ export function App() {
               weekLabel={weekLabel}
               onPrevWeek={() => setWeekMonday((m) => addDays(m, -7))}
               onNextWeek={() => setWeekMonday((m) => addDays(m, 7))}
-              onAddEntry={() => openAddPanel(activeEmployees[0]?.id ?? 1, weekDates[0]!)}
+              onAddEntry={() => openAddPanel(activeEmployees[0]?.id ?? null, weekDates[0]!)}
               onFillWeek={() => {
                 setScreenNotice(null);
                 setFillOpen(true);

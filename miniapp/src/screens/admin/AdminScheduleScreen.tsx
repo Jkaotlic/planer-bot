@@ -279,7 +279,7 @@ export function AdminScheduleScreen({ initialDate, today, onScheduleChanged, nea
         setScheduleError(null);
       })
       .catch((err: unknown) => {
-        if (cancelled) return;
+        if (cancelled || !gate.current.isLatest(id)) return;
         // Записи прежней недели снимаем: выбранный день уже другой, ни одна из них
         // с ним не совпадёт, и экран сказал бы «в этот день ничего не запланировано»
         // про день, который просто не прочитали.

@@ -20,7 +20,7 @@ import { withNotifyNotice } from "../../lib/shift";
  * Список видов уведомлений ниже переживает свою ошибку тем же способом: тумблер
  * откатывается назад, а не гасит весь экран.
  */
-export function AdminSettings() {
+export function AdminSettings({ today }: { today?: string } = {}) {
   const [settings, setSettings] = useState<AdminSettingsData | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [confirming, setConfirming] = useState(false);
@@ -36,6 +36,7 @@ export function AdminSettings() {
   // По виду письма, а не одна общая: переключение «Обмены сменами» не должно
   // гасить ошибку, оставшуюся от неудачной попытки на «Дни рождения».
   const [noticeErrors, setNoticeErrors] = useState<Record<string, string>>({});
+  const [busyNoticeKinds, setBusyNoticeKinds] = useState<ReadonlySet<string>>(() => new Set());
 
   const [savingHolidays, setSavingHolidays] = useState(false);
   const [holidaysNotice, setHolidaysNotice] = useState<string | null>(null);
@@ -101,6 +102,8 @@ export function AdminSettings() {
   }
 
   async function toggleNotice(kind: string, next: boolean) {
+    if (busyNoticeKinds.has(kind)) return;
+    setBusyNoticeKinds((prev) => new Set(prev).add(kind));
     // Оптимистично, как «Напоминания о сменах» (`RemindersSwitch`): тумблер,
     // отстающий от пальца, читается как сломанный. Catch ниже возвращает его
     // назад, если сервер не согласился.
@@ -116,6 +119,12 @@ export function AdminSettings() {
     } catch (err) {
       setNoticePrefs((prev) => prev?.map((p) => (p.kind === kind ? { ...p, enabled: !next } : p)) ?? prev);
       setNoticeErrors((prev) => ({ ...prev, [kind]: err instanceof Error ? err.message : "Не удалось сохранить" }));
+    } finally {
+      setBusyNoticeKinds((prev) => {
+        const rest = new Set(prev);
+        rest.delete(kind);
+        return rest;
+      });
     }
   }
 
@@ -221,7 +230,7 @@ export function AdminSettings() {
    */
   function renderHolidaysSection() {
     if (!settings) return null;
-    const nextYear = new Date().getUTCFullYear() + 1;
+    const nextYear = (today ? Number(today.slice(0, 4)) : new Date().getUTCFullYear()) + 1;
     const known = new Map(settings.holidays.map((year) => [year.year, year]));
     const years = [...settings.holidays.map((year) => year.year), ...(known.has(nextYear) ? [] : [nextYear])].sort();
 
@@ -390,7 +399,13 @@ export function AdminSettings() {
                 <div key={pref.kind}>
                   <Cell
                     Component="label"
-                    after={<Switch checked={pref.enabled} onChange={(e) => void toggleNotice(pref.kind, e.target.checked)} />}
+                    after={
+                      <Switch
+                        checked={pref.enabled}
+                        disabled={busyNoticeKinds.has(pref.kind)}
+                        onChange={(e) => void toggleNotice(pref.kind, e.target.checked)}
+                      />
+                    }
                     multiline
                     description={pref.hint}
                   >

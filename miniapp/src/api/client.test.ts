@@ -224,4 +224,45 @@ describe("QR-код: real client", () => {
       body: { text: "https://example.com", style: { shape: "soft", color: "green", caption: "Сбор" } },
     });
   });
+
+  it("getBootstrap маппит сырые обмены через toSwapRequest", async () => {
+    vi.stubGlobal("fetch", async (input: string | URL | Request) => {
+      const url = String(input);
+      if (url.endsWith("/api/auth")) {
+        return new Response(JSON.stringify({ token: "test-token" }), { status: 200, headers: { "content-type": "application/json" } });
+      }
+      if (url.includes("/api/bootstrap?")) {
+        return new Response(
+          JSON.stringify({
+            me: { id: 1, displayName: "Аня", isAdmin: false },
+            myShifts: { shifts: [] },
+            teamSchedule: { employees: [], shifts: [], calendar: [] },
+            templates: { templates: [] },
+            swaps: {
+              swaps: [
+                {
+                  id: 10,
+                  direction: "incoming",
+                  status: "pending",
+                  message: null,
+                  createdAt: "2026-12-28T10:00:00.000Z",
+                  counterpartyName: null,
+                  yourShift: { id: 100, date: "2026-12-28", start: "07:00", end: "16:00", title: "Утро", category: "shift", employeeId: 1 },
+                  theirShift: { id: 200, date: "2026-12-29", start: "12:00", end: "21:00", title: "Вечер", category: "shift", employeeId: 2 },
+                },
+              ],
+            },
+            weekendSlots: { slots: [] },
+            weekendOffers: { offers: [] },
+          }),
+          { status: 200, headers: { "content-type": "application/json" } },
+        );
+      }
+      throw new Error(`Unexpected request: ${url}`);
+    });
+    const { realClient } = await import("./client");
+    const boot = await realClient.getBootstrap("2026-12-28", "2027-01-03");
+    expect(boot.swaps[0]?.counterpartyName).toBe("Коллега");
+    expect(boot.swaps[0]?.yourShift?.category).toBe("shift");
+  });
 });

@@ -15,6 +15,15 @@ export type CollectionKind = "birthday" | "custom";
 export type CollectionStatus = "pending" | "ready" | "sent";
 
 /**
+ * "1 коллеге" / "5 коллегам" / "21 коллеге" — дательный падеж для кнопок
+ * рассылки. Исключение «кроме 11» обязательно: без него 21 читалось «21 коллегам».
+ */
+export function recipientsPhrase(count: number): string {
+  const singular = count % 10 === 1 && count % 100 !== 11;
+  return `${count} ${singular ? "коллеге" : "коллегам"}`;
+}
+
+/**
  * Всё, что нужно правилам, и ничего больше.
  *
  * `closedAt` типизирован широко намеренно: из базы приходит `Date`, из JSON —

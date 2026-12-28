@@ -7,6 +7,7 @@ import {
   formatDayMonth,
   formatMoney,
   isCollectionActive,
+  recipientsPhrase,
   COLLECTION_TEXT_MAX,
   COLLECTION_TITLE_MAX,
 } from "@planer/shared";
@@ -91,16 +92,7 @@ export function whenLabel(birthday: UpcomingBirthday): string {
   return `${birthday.birthDateLabel} · ${describeDaysUntil(birthday.daysUntil)}`;
 }
 
-/**
- * "1 коллеге" / "5 коллегам" / "21 коллеге" — the dative the send button is
- * written in. The dative has no 2–4 vs 5+ split (unlike `recipientsSubject`
- * below) — only "ends in 1, except 11" gets the singular. Before this rule
- * had the "except 11" half, a team of 21 read "Отправить 21 коллегам?".
- */
-export function recipientsPhrase(count: number): string {
-  const singular = count % 10 === 1 && count % 100 !== 11;
-  return `${count} ${singular ? "коллеге" : "коллегам"}`;
-}
+export { recipientsPhrase };
 
 /**
  * "1 коллега" / "3 коллеги" / "5 коллег" — the nominative, for the line that
@@ -1170,16 +1162,28 @@ interface RowProps {
 }
 
 function BirthdayRow({ birthday, today, open, onToggle, onChanged, onSent }: RowProps) {
+  const onAuthRequired = useAuthRequired();
   const palette = personPalette(birthday.employeeId);
   const status = roundStatus(birthday.campaign, today);
+  const [autoSendBusy, setAutoSendBusy] = useState(false);
+  const [autoSendError, setAutoSendError] = useState<string | null>(null);
 
   async function toggleAutoSend(birthday: UpcomingBirthday) {
-    // Включить — флагом `armAutoSend`, а не готовой датой: дату считает сервер
-    // по командному «сейчас», а не браузер по своим часам (баг из ledger — у
-    // админа в другом часовом поясе дата в базе расходилась с командной).
-    const patch = birthday.campaign?.autoSendOn ? { autoSendOn: null } : { armAutoSend: true };
-    await apiClient.saveBirthdayRound(birthday.employeeId, patch);
-    await onChanged();
+    setAutoSendBusy(true);
+    setAutoSendError(null);
+    try {
+      // Включить — флагом `armAutoSend`, а не готовой датой: дату считает сервер
+      // по командному «сейчас», а не браузер по своим часам (баг из ledger — у
+      // админа в другом часовом поясе дата в базе расходилась с командной).
+      const patch = birthday.campaign?.autoSendOn ? { autoSendOn: null } : { armAutoSend: true };
+      await apiClient.saveBirthdayRound(birthday.employeeId, patch);
+      await onChanged();
+    } catch (err) {
+      if (routeAuthError(err, onAuthRequired)) return;
+      setAutoSendError(err instanceof Error ? err.message : "Не удалось сохранить автоотправку");
+    } finally {
+      setAutoSendBusy(false);
+    }
   }
 
   return (
@@ -1206,15 +1210,19 @@ function BirthdayRow({ birthday, today, open, onToggle, onChanged, onSent }: Row
           впереди `asOf`»), и без этой проверки тумблер молча ничего не делал
           бы 200-м ответом без единой правки — баг из ledger. */}
       {birthday.campaign?.collectUrl && birthday.campaign.sendCount === 0 && isCollectionActive(birthday.campaign, today) && (
-        <label className="birthday-autosend">
-          <input
-            type="checkbox"
-            checked={Boolean(birthday.campaign.autoSendOn)}
-            aria-label="Бот рассылает сам"
-            onChange={() => void toggleAutoSend(birthday)}
-          />
-          {autoSendLabel(birthday.campaign.autoSendOn, today, birthday.campaign) ?? "Разошлёшь сам — бот ждёт твоей кнопки"}
-        </label>
+        <>
+          <label className="birthday-autosend">
+            <input
+              type="checkbox"
+              checked={Boolean(birthday.campaign.autoSendOn)}
+              disabled={autoSendBusy}
+              aria-label="Бот рассылает сам"
+              onChange={() => void toggleAutoSend(birthday)}
+            />
+            {autoSendLabel(birthday.campaign.autoSendOn, today, birthday.campaign) ?? "Разошлёшь сам — бот ждёт твоей кнопки"}
+          </label>
+          {autoSendError && <div className="error-text">{autoSendError}</div>}
+        </>
       )}
 
       {open && <BirthdayEditor birthday={birthday} today={today} onChanged={onChanged} onSent={onSent} />}

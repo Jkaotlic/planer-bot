@@ -10,6 +10,7 @@ import {
   formatDayMonth,
   formatMoney,
   isCollectionActive,
+  recipientsPhrase,
   type CollectionShape,
   type CollectionSortable,
 } from "./collection";
@@ -244,6 +245,17 @@ describe("collectionMessage", () => {
       "first",
     );
     expect(text).toBe("🎂 Пётр Иванов празднует день рождения.");
+  });
+});
+
+describe("recipientsPhrase", () => {
+  it("склоняет «коллеге/коллегам», включая 11 и 21", () => {
+    expect(recipientsPhrase(0)).toBe("0 коллегам");
+    expect(recipientsPhrase(1)).toBe("1 коллеге");
+    expect(recipientsPhrase(2)).toBe("2 коллегам");
+    expect(recipientsPhrase(11)).toBe("11 коллегам");
+    expect(recipientsPhrase(21)).toBe("21 коллеге");
+    expect(recipientsPhrase(111)).toBe("111 коллегам");
   });
 });
 

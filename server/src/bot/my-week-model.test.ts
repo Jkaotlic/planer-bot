@@ -59,4 +59,13 @@ describe("личные данные недели", () => {
     expect(state.e.hint).toContain("Полностью");
     expect(JSON.parse(serialized).e.title).not.toContain("�");
   });
+  it("вырезает управляющие C0-символы из заголовка и места до сериализации", () => {
+    const { db, me } = fixture();
+    createShift(db, { employeeId: me.id, date: "2026-11-10", category: "shift", title: "Утро\u0000\u0007\u001f", location: "Офис\u0008\t2" });
+    const state = buildMyWeekState(db, me.id, "2026-11-10", "2026-11-09", 1, 0);
+    const serialized = serializeMyWeekState(state);
+    expect(Buffer.byteLength(serialized)).toBeLessThanOrEqual(1024);
+    expect(state.e.title).not.toMatch(/[\u0000-\u001f]/);
+    expect(state.e.location).not.toMatch(/[\u0000-\u001f]/);
+  });
 });
