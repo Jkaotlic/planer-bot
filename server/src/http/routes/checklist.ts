@@ -132,9 +132,11 @@ export function createChecklistRoutes(db: Db, config: Config) {
     const id = Number(c.req.param("id"));
     if (!getChecklist(db, id)) return c.json({ error: "not_found" }, 404);
 
-    const body = await c.req.parseBody();
+    const body = await c.req.parseBody().catch(() => null);
+    if (!body) return c.json({ error: "Не удалось прочитать файл — пришли multipart/form-data с полем «file»" }, 400);
     const file = body.file;
     if (!(file instanceof File)) return c.json({ error: "Пришли файл полем «file»" }, 400);
+    if (file.size === 0) return c.json({ error: "Файл пустой" }, 400);
     if (file.size > MAX_DOC_BYTES) {
       return c.json({ error: `Файл больше ${Math.round(MAX_DOC_BYTES / 1024 / 1024)} МБ — его будут качать полчаса` }, 413);
     }

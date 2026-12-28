@@ -793,4 +793,23 @@ describe("тексты вакантного слота уходят всей к�
       expect(res.status).toBe(201);
     });
   }
+
+  it("GET /api/admin/weekend/slots валидирует from и отвергает не-дату и пустую строку", async () => {
+    const db = makeTestDb();
+    const app = createApp({ db, config });
+    const admin = await tokenFor(app, 111);
+    expect((await app.request("/api/admin/weekend/slots?from=not-a-date", { headers: { Authorization: `Bearer ${admin}` } })).status).toBe(400);
+    expect((await app.request("/api/admin/weekend/slots?from=", { headers: { Authorization: `Bearer ${admin}` } })).status).toBe(400);
+  });
+
+  it("POST /api/admin/weekend/slots отвергает start === end", async () => {
+    const db = makeTestDb();
+    const app = createApp({ db, config });
+    const admin = await tokenFor(app, 111);
+    const res = await app.request(
+      "/api/admin/weekend/slots",
+      authed(admin, { date: nextSaturday(), start: "10:00", end: "10:00" }),
+    );
+    expect(res.status).toBe(400);
+  });
 });

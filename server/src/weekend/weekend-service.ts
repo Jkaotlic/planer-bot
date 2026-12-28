@@ -57,6 +57,7 @@ export function postSlot(
   data: { date: string; start: string; end: string; title?: string | null; location?: string | null; note?: string | null },
 ): VacantSlot {
   if (!data.date || !data.start || !data.end) throw new Error("date, start and end are required");
+  if (data.start === data.end) throw new Error("начало и конец смены не могут совпадать");
   return createVacantSlot(db, data);
 }
 

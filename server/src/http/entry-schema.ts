@@ -38,6 +38,9 @@ export const ENDS_BEFORE_START_TEXT = "запись не может кончат
  */
 export const RANGE_TOO_LONG_TEXT = `запись не может быть длиннее ${MAX_RANGE_DAYS} дней — разбейте её на части`;
 
+/** Совпадающие начало и конец дают 0 часов и нулевой интервал — отвергаем на входе. */
+export const SAME_START_END_TEXT = "начало и конец смены не могут совпадать";
+
 const HUMAN_MESSAGES = new Set([
   tooLongText("Место", ENTRY_LOCATION_MAX),
   tooLongText("Название", ENTRY_TITLE_MAX),
@@ -45,6 +48,7 @@ const HUMAN_MESSAGES = new Set([
   RANGE_TOO_LONG_TEXT,
   ENDS_BEFORE_START_TEXT,
   WEEKEND_WORK_DAY_TEXT,
+  SAME_START_END_TEXT,
 ]);
 
 /**
@@ -71,6 +75,7 @@ const baseEntry = z.object({
 /** Category↔times coherence. Returns an error message, or null if coherent. */
 export function entryTimesError(v: { category: EntryCategory; start?: string | null; end?: string | null }): string | null {
   if (countsForBalance(v.category) && (!v.start || !v.end)) return "timed categories require start and end";
+  if (countsForBalance(v.category) && v.start === v.end) return SAME_START_END_TEXT;
   if (isAbsence(v.category) && (v.start || v.end)) return "absences must not have times";
   return null;
 }

@@ -215,6 +215,7 @@ describe("PUT /api/admin/calendar/:date", () => {
     const token = await tokenFor(app, 111);
     expect((await app.request("/api/admin/calendar/2026-13-01", send(token, { kind: "holiday" }, "PUT"))).status).toBe(400);
     expect((await app.request("/api/admin/calendar/2026-06-12", send(token, { kind: "выходной" }, "PUT"))).status).toBe(400);
+    expect((await app.request("/api/admin/calendar/2026-06-12", send(token, { kind: "holiday", note: "я".repeat(201) }, "PUT"))).status).toBe(400);
   });
 
   it("работнику нельзя", async () => {

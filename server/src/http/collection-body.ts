@@ -1,4 +1,4 @@
-import { COLLECTION_TEXT_MAX, COLLECTION_TITLE_MAX, tooLongText } from "@planer/shared";
+import { CHECKLIST_DOC_URL_MAX, COLLECTION_TEXT_MAX, COLLECTION_TITLE_MAX, dateStr, tooLongText } from "@planer/shared";
 import type { CollectionPatch } from "../collections/collection-service";
 
 /**
@@ -11,7 +11,6 @@ export type ParsedCollectionBody =
   | { ok: true; value: CollectionPatch }
   | { ok: false; error: string };
 
-const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
 const MAX_MONEY = 10_000_000;
 
 export function parseCollectionBody(raw: unknown, opts: { requireTitle: boolean }): ParsedCollectionBody {
@@ -53,6 +52,9 @@ export function parseCollectionBody(raw: unknown, opts: { requireTitle: boolean 
     if (url && !/^https?:\/\/\S+$/i.test(url)) {
       return { ok: false, error: "Ссылка должна начинаться с http:// или https://" };
     }
+    if (url && url.length > CHECKLIST_DOC_URL_MAX) {
+      return { ok: false, error: tooLongText("Ссылка", CHECKLIST_DOC_URL_MAX) };
+    }
     value.collectUrl = url || null;
   }
 
@@ -78,7 +80,7 @@ export function parseCollectionBody(raw: unknown, opts: { requireTitle: boolean 
   for (const key of ["eventDate", "deadline", "scheduledSendOn", "autoSendOn"] as const) {
     if (body[key] === undefined) continue;
     if (body[key] === null) { value[key] = null; continue; }
-    if (typeof body[key] !== "string" || !ISO_DATE.test(body[key] as string)) {
+    if (typeof body[key] !== "string" || !dateStr.safeParse(body[key]).success) {
       return { ok: false, error: "Дата должна быть в виде ГГГГ-ММ-ДД" };
     }
     // A date in the past is allowed on purpose: it is not an error, it is the

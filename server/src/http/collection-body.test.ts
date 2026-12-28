@@ -42,7 +42,13 @@ describe("parseCollectionBody", () => {
 
   it("dates must be ISO, and a past one is allowed — it just means «not active»", () => {
     expect(parseCollectionBody({ deadline: "15.08.2026" }, { requireTitle: false }).ok).toBe(false);
+    expect(parseCollectionBody({ deadline: "2026-02-31" }, { requireTitle: false }).ok).toBe(false);
+    expect(parseCollectionBody({ eventDate: "2026-99-99" }, { requireTitle: false }).ok).toBe(false);
     expect(parseCollectionBody({ deadline: "2020-01-01" }, { requireTitle: false }).ok).toBe(true);
+  });
+
+  it("отвергает слишком длинную ссылку на сбор", () => {
+    expect(parseCollectionBody({ collectUrl: `https://example.test/${"a".repeat(600)}` }, { requireTitle: false }).ok).toBe(false);
   });
 
   it("группа адресатов — номер больше нуля или null («вся команда»)", () => {

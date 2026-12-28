@@ -33,6 +33,10 @@ describe("entry input schema", () => {
     expect(createEntrySchema.safeParse({ date: "2026-07-10", start: "08:00", end: "17:00" }).success).toBe(true);
   });
 
+  it("отвергает смену с совпадающим началом и концом", () => {
+    expect(createEntrySchema.safeParse({ date: "2026-07-10", start: "09:00", end: "09:00" }).success).toBe(false);
+  });
+
   it("rejects an absence that has times", () => {
     expect(
       createEntrySchema.safeParse({ date: "2026-07-10", category: "vacation", start: "08:00", end: "17:00" }).success,

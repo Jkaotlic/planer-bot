@@ -42,7 +42,7 @@ import { swapsLockSetting, isSwapsLocked, reminderHour, reminderHourSetting, set
 import { listMutedKinds, setNoticeMuted } from "../repo/notice-prefs";
 import { setSwapLock } from "../swap/swap-lock";
 import { buildSwapLockNotices } from "../swap/swap-lock-notice";
-import { createEntrySchema, updateEntrySchema, rangeEntrySchema, entryTimesError, entryDateError, entryRangeError, entryInvalidBody, changedTextTooLong, MAX_RANGE_DAYS } from "./entry-schema";
+import { createEntrySchema, updateEntrySchema, rangeEntrySchema, entryTimesError, entryDateError, entryRangeError, entryInvalidBody, changedTextTooLong, MAX_RANGE_DAYS, SAME_START_END_TEXT } from "./entry-schema";
 import { createSwap, acceptSwap, declineSwap, cancelSwap } from "../swap/swap-service";
 import { outsidePoolFact, outsidePoolFacts } from "../swap/duty-notice";
 import { notifyScheduleChange, withScheduleDiff } from "../schedule/change-notice";
@@ -936,6 +936,9 @@ export function createApp(deps: AppDeps): Hono<Env> {
       return c.json({ error: "note должен быть строкой" }, 400);
     }
     const note = typeof body.note === "string" && body.note.trim() ? body.note.trim() : null;
+    if (note && note.length > 200) {
+      return c.json({ error: "Заметка — не длиннее 200 знаков" }, 400);
+    }
     setManualDay(db, date, body.kind, note, new Date());
     recordAudit(db, "calendar_day_set", c.get("auth").employeeId, { date, kind: body.kind, note });
     // День стал рабочим, а выходные смены на нём остались: отметку не запрещаем
@@ -1337,9 +1340,11 @@ export function createApp(deps: AppDeps): Hono<Env> {
     }
     if (from && to && from > to) return c.json({ error: "from must not be after to" }, 400);
 
-    const limit = Math.min(Math.max(Number(c.req.query("limit") ?? 50) || 50, 1), 200);
-    const offset = Math.max(Number(c.req.query("offset") ?? 0) || 0, 0);
-    const types = (c.req.query("types") ?? "").split(",").map((t) => t.trim()).filter(Boolean);
+    const rawLimit = Number(c.req.query("limit") ?? 50);
+    const limit = Number.isFinite(rawLimit) ? Math.min(Math.max(Math.trunc(rawLimit) || 50, 1), 200) : 50;
+    const rawOffset = Number(c.req.query("offset") ?? 0);
+    const offset = Number.isFinite(rawOffset) ? Math.max(Math.trunc(rawOffset), 0) : 0;
+    const types = (c.req.query("types") ?? "").split(",").map((t) => t.trim()).filter(Boolean).slice(0, 100);
 
     const actorParam = c.req.query("actor");
     let actorEmployeeId: number | undefined;
@@ -2613,6 +2618,7 @@ export function createApp(deps: AppDeps): Hono<Env> {
     if (body.date < teamNow(config.teamTz).date) {
       return c.json({ error: "Эта дата уже прошла — вакантную смену можно открыть только на будущее" }, 400);
     }
+    if (body.start === body.end) return c.json({ error: SAME_START_END_TEXT }, 400);
     // Название и место уходят всей команде в «Нужен человек на выходной» и в
     // письма по отклику, а при назначении переписываются в запись графика —
     // поэтому потолки те же, что у записи (`text-limits.ts`).
@@ -2663,6 +2669,9 @@ export function createApp(deps: AppDeps): Hono<Env> {
   // Admin: open slots with their ranked interested list (fairness hint: confirmedThisMonth asc)
   app.get("/api/admin/weekend/slots", requireAdmin(db, config.jwtSecret), (c) => {
     const from = c.req.query("from") ?? teamNow(config.teamTz).date;
+    if (!dateStr.safeParse(from).success) {
+      return c.json({ error: "Дата «from» должна быть в виде ГГГГ-ММ-ДД" }, 400);
+    }
     // Открытые и закрытые («набрали»): закрытый админ видит до его даты — кто
     // выходит, — но без «Назначить».
     const slots = listAdminSlots(db, from).map((slot) => ({
@@ -2843,6 +2852,14 @@ export function createApp(deps: AppDeps): Hono<Env> {
             `строка ${row} («${person.name}»): запись с ${toRuDate(long.date)} длиннее ${MAX_RANGE_DAYS} дней — загрузите период короче`,
           );
         }
+      }
+      // После проверки отдельных длинных отпусков (она называет конкретную строку),
+      // чтобы не дать одному человеку загрузить 40 000 обычных дневных смен.
+      const firstDate = parsed.dates[0]!;
+      const lastDate = parsed.dates.at(-1)!;
+      const spanDays = Math.floor((Date.parse(`${lastDate}T00:00:00Z`) - Date.parse(`${firstDate}T00:00:00Z`)) / 86_400_000) + 1;
+      if (spanDays > MAX_RANGE_DAYS) {
+        throw new Error(`период CSV длиннее ${MAX_RANGE_DAYS} дней — загрузите период короче`);
       }
       return { ok: true as const, parsed, decoded };
     } catch (err) {

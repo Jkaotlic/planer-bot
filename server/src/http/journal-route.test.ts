@@ -116,6 +116,18 @@ describe("GET /api/admin/journal", () => {
     expect((await app.request("/api/admin/journal?from=2026-08-05&to=2026-08-01", auth(token))).status).toBe(400);
   });
 
+  it("не падает с 500 на дробных или бесконечных limit/offset", async () => {
+    const db = makeTestDb();
+    const app = createApp({ db, config });
+    const token = await tokenFor(app, 111);
+    recordAudit(db, "entry_created", null, {});
+
+    for (const qs of ["limit=10.5&offset=1.5", "offset=Infinity", "limit=1e400", "offset=1e400"]) {
+      const res = await app.request(`/api/admin/journal?${qs}`, auth(token));
+      expect(res.status).toBe(200);
+    }
+  });
+
   it("is admin-only", async () => {
     const db = makeTestDb();
     const app = createApp({ db, config });

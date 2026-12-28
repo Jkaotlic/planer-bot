@@ -118,6 +118,20 @@ describe("POST /api/admin/checklists/:id/doc", () => {
     expect(saved.docName).toBe("Инструкция.pdf");
   });
 
+  it("возвращает 400 на битый multipart и на пустой файл (0 байт)", async () => {
+    const { app, list } = stage();
+    const token = await tokenFor(app, 111);
+    const badMultipart = await app.request(`/api/admin/checklists/${list.id}/doc`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${token}`, "content-type": "multipart/form-data" },
+      body: "not a multipart body",
+    });
+    expect(badMultipart.status).toBe(400);
+
+    const emptyFile = await app.request(`/api/admin/checklists/${list.id}/doc`, upload(token, 0, "Пусто.pdf"));
+    expect(emptyFile.status).toBe(400);
+  });
+
   it("удаление файла убирает его и с диска", async () => {
     const { db, app, list } = stage();
     const token = await tokenFor(app, 111);
